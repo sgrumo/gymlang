@@ -56,7 +56,7 @@ fn next_loads_come_from_the_program_and_the_log() {
     let expected = "\
 Upper, Bench press: up to 72.5kg
 Upper, Pull-up: stay at bw
-Upper, Dumbbell curl: up to 14kg
+Upper, Dumbbell curl: up to 14kg each
 ";
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);

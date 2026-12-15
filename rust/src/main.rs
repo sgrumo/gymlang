@@ -57,13 +57,21 @@ fn print_next(paths: &[String]) -> io::Result<ExitCode> {
     for (path, file) in paths.iter().zip(&files) {
         print_errors(&mut stdout, path, file)?;
     }
-    let has_errors = files.iter().any(|file| !file.errors().is_empty());
-    if !has_errors {
-        for next in gymlang::next_loads(&files) {
-            writeln!(stdout, "{}", describe(&next))?;
+    if files.iter().any(|file| !file.errors().is_empty()) {
+        return Ok(exit_code(true));
+    }
+    match gymlang::next_loads(&files) {
+        Ok(next_loads) => {
+            for next in next_loads {
+                writeln!(stdout, "{}", describe(&next))?;
+            }
+            Ok(exit_code(false))
+        }
+        Err(error) => {
+            writeln!(stdout, "error: these files don't fit together: {error}")?;
+            Ok(exit_code(true))
         }
     }
-    Ok(exit_code(has_errors))
 }
 
 /// Writes a line such as `Upper, Bench press: up to 72.5kg`.

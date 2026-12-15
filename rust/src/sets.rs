@@ -3,11 +3,11 @@
 use std::iter;
 
 use crate::error::ParseError;
-use crate::model::set::{Amount, Effort, Seconds, Set, Tempo};
+use crate::model::set::{Amount, Distance, Effort, Seconds, Set, Tempo};
 use crate::scanner::{Scanner, bad_item, is_unit, normalize, range, unreadable};
 
 /// Keeps a typo such as `3000000x5` from filling the memory.
-const MAX_SETS: u32 = 100;
+const MAX_SETS: usize = 100;
 
 /// Reads a set list and returns one entry per set.
 ///
@@ -20,12 +20,24 @@ pub(crate) fn parse_sets(text: &str) -> Result<Vec<Set>, ParseError> {
 
     let mut sets = Vec::new();
     let mut shared = Set::default();
+    let mut has_optional = false;
     for item in text.split(',').map(str::trim) {
         if item.is_empty() {
             return Err(bad_item("a set is missing before or after a comma"));
         }
         match parse_work(item)? {
-            Some((count, set)) => sets.extend(iter::repeat_n(set, count)),
+            Some(_) if has_optional => {
+                return Err(bad_item("no sets can follow a range of sets such as 3-4x8"));
+            }
+            Some((count, set)) => {
+                let optional = Set {
+                    optional: true,
+                    ..set.clone()
+                };
+                has_optional = count.optional > 0;
+                sets.extend(iter::repeat_n(set, count.required));
+                sets.extend(iter::repeat_n(optional, count.optional));
+            }
             None => parse_shared(item, &mut shared)?,
         }
     }
@@ -49,8 +61,9 @@ fn fill_missing(set: &mut Set, shared: &Set) {
 }
 
 /// Refuses `82,5kg`, which would otherwise be 82 reps and then 5 kg. A comma
-/// between two digits is fine only in a plain list of reps such as `8,8,6`.
-fn check_commas(text: &str) -> Result<(), ParseError> {
+/// between two digits is fine only in a plain list of reps such as `8,8,6` or
+/// `10/8,9/8`.
+pub(crate) fn check_commas(text: &str) -> Result<(), ParseError> {
     let items = text.split(',');
     for (before, after) in items.clone().zip(items.skip(1)) {
         let touches_digits = before.ends_with(|c: char| c.is_ascii_digit())
@@ -58,7 +71,10 @@ fn check_commas(text: &str) -> Result<(), ParseError> {
         if !touches_digits {
             continue;
         }
-        let is_plain = before.trim().bytes().all(|b| b.is_ascii_digit());
+        let is_plain = before
+            .trim()
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'/');
         // Other faults, such as a backwards range, are reported when the item is
         // read.
         let quantity = Scanner::new(after).quantity(|unit| is_unit(unit).then_some(()));
@@ -70,28 +86,48 @@ fn check_commas(text: &str) -> Result<(), ParseError> {
     Ok(())
 }
 
+/// How many sets an item stands for.
+struct Count {
+    required: usize,
+    optional: usize,
+}
+
 /// Reads an item with work in it and returns how many sets it stands for.
 /// Returns `None` for an item that only holds values to share.
-fn parse_work(item: &str) -> Result<Option<(usize, Set)>, ParseError> {
+fn parse_work(item: &str) -> Result<Option<(Count, Set)>, ParseError> {
     let mut scanner = Scanner::new(item);
     let count = parse_count(&mut scanner)?;
     let mut set = Set::default();
 
     if let Some(time) = scanner.duration()? {
-        set.time = Some(time);
-        if scanner.eat("+") {
-            set.time = Some(Seconds(open_end(time.amount())?));
-        }
-    } else if let Some(distance) = scanner.distance()? {
-        set.distance = Some(distance);
-    } else if let Some(reps) = parse_reps(&mut scanner)? {
+        let left = if scanner.eat("+") {
+            open_end(time.amount())?
+        } else {
+            time.amount()
+        };
+        let right = |scanner: &mut Scanner<'_>| Ok(scanner.duration()?.map(Seconds::amount));
+        let (amount, per_side) = parse_sides(&mut scanner, left, right)?;
+        set.time = Some(Seconds(amount));
+        set.per_side = per_side;
+    } else if let Some(Distance { value, unit }) = scanner.distance()? {
+        let right = |scanner: &mut Scanner<'_>| {
+            let right = scanner.distance()?.filter(|right| right.unit == unit);
+            Ok(right.map(|right| right.value))
+        };
+        let (value, per_side) = parse_sides(&mut scanner, value, right)?;
+        set.distance = Some(Distance { value, unit });
+        set.per_side = per_side;
+    } else if let Some(left) = parse_reps(&mut scanner)? {
+        let right =
+            |scanner: &mut Scanner<'_>| Ok(scanner.integer()?.map(f64::from).map(Amount::Exact));
+        let (reps, per_side) = parse_sides(&mut scanner, left, right)?;
         set.reps = Some(reps);
+        set.per_side = per_side;
     } else if count.is_some() {
         return Err(unreadable(item));
     } else {
         return Ok(None);
     }
-    set.per_side = scanner.eat("/side");
     end_word(&mut scanner, item)?;
 
     while !scanner.is_empty() {
@@ -105,14 +141,52 @@ fn parse_work(item: &str) -> Result<Option<(usize, Set)>, ParseError> {
         }
         end_word(&mut scanner, item)?;
     }
-    Ok(Some((count.unwrap_or(1), set)))
+    let count = count.unwrap_or(Count {
+        required: 1,
+        optional: 0,
+    });
+    Ok(Some((count, set)))
 }
 
-/// Reads the `3x` of `3x8`.
-fn parse_count(scanner: &mut Scanner<'_>) -> Result<Option<usize>, ParseError> {
+/// Reads what follows the work of the left side: `/side`, or the work of the
+/// right side in the form that `read_right` accepts. Returns the work, and
+/// whether it is per side.
+fn parse_sides(
+    scanner: &mut Scanner<'_>,
+    left: Amount,
+    read_right: impl Fn(&mut Scanner<'_>) -> Result<Option<Amount>, ParseError>,
+) -> Result<(Amount, bool), ParseError> {
+    if scanner.eat("/side") {
+        return Ok((left, true));
+    }
+    if !scanner.eat("/") {
+        return Ok((left, false));
+    }
+    let right = read_right(scanner)?;
+    if right == Some(left) && left.is_exact() {
+        return Ok((left, true));
+    }
+    let (Amount::Exact(left), Some(Amount::Exact(right))) = (left, right) else {
+        return Err(bad_item(
+            "different work on each side is written left/right, as in 10/8 or 30s/25s",
+        ));
+    };
+    Ok((Amount::Sides { left, right }, true))
+}
+
+/// Reads the `3x` of `3x8`, or the `3-4x` of `3-4x8`.
+fn parse_count(scanner: &mut Scanner<'_>) -> Result<Option<Count>, ParseError> {
     let mut ahead = *scanner;
-    let Some(count) = ahead.integer()? else {
+    let Some(low) = read_sets(&mut ahead)? else {
         return Ok(None);
+    };
+    let high = if ahead.eat("-") {
+        let Some(high) = read_sets(&mut ahead)? else {
+            return Ok(None);
+        };
+        Some(high)
+    } else {
+        None
     };
     ahead.eat(" ");
     if !ahead.eat("x") {
@@ -120,11 +194,25 @@ fn parse_count(scanner: &mut Scanner<'_>) -> Result<Option<usize>, ParseError> {
     }
     ahead.eat(" ");
     *scanner = ahead;
-    usize::try_from(count)
-        .ok()
-        .filter(|_| (1..=MAX_SETS).contains(&count))
-        .map(Some)
-        .ok_or_else(|| bad_item(format!("the number of sets goes from 1 to {MAX_SETS}")))
+    if high.is_some_and(|high| high <= low) {
+        return Err(bad_item("in a range, the second number is the larger"));
+    }
+    let high = high.unwrap_or(low);
+    if low == 0 || high > MAX_SETS {
+        return Err(bad_item(format!(
+            "the number of sets goes from 1 to {MAX_SETS}"
+        )));
+    }
+    Ok(Some(Count {
+        required: low,
+        optional: high - low,
+    }))
+}
+
+/// Reads a number of sets. One that doesn't fit is out of range anyway.
+fn read_sets(scanner: &mut Scanner<'_>) -> Result<Option<usize>, ParseError> {
+    let count = scanner.integer()?;
+    Ok(count.map(|count| usize::try_from(count).unwrap_or(usize::MAX)))
 }
 
 /// Reads `8`, `8-12`, `5+` or `max`.
@@ -159,7 +247,7 @@ fn parse_reps(scanner: &mut Scanner<'_>) -> Result<Option<Amount>, ParseError> {
 fn open_end(amount: Amount) -> Result<Amount, ParseError> {
     match amount {
         Amount::Exact(min) => Ok(Amount::AtLeast { min }),
-        Amount::Range { .. } | Amount::AtLeast { .. } => {
+        Amount::Range { .. } | Amount::AtLeast { .. } | Amount::Sides { .. } => {
             Err(bad_item("`+` goes after a single number, not a range"))
         }
     }
@@ -204,13 +292,7 @@ fn parse_effort(scanner: &mut Scanner<'_>) -> Result<Effort, ParseError> {
 }
 
 fn parse_rest(scanner: &mut Scanner<'_>) -> Result<Seconds, ParseError> {
-    let mut metres = *scanner;
-    if metres
-        .quantity(|unit| (unit == "m").then_some(()))?
-        .is_some()
-    {
-        return Err(ParseError::MinutesAsM);
-    }
+    scanner.refuse_metres()?;
     scanner
         .duration()?
         .ok_or_else(|| bad_item("rest is written with a unit, as in rest 90s"))
@@ -223,6 +305,9 @@ fn parse_tempo(scanner: &mut Scanner<'_>) -> Result<Tempo, ParseError> {
 }
 
 fn unknown_word(word: &str) -> ParseError {
+    if word == "each" {
+        return bad_item("`each` goes right after a weight, as in 12kg each");
+    }
     if word.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
         return bad_item(format!("`{word}` needs a unit, such as {word}kg"));
     }
@@ -265,6 +350,36 @@ mod tests {
     }
 
     #[test]
+    fn a_range_of_sets_ends_with_optional_ones() {
+        let sets = parse_sets("1x5, 2-4x8, @8").unwrap();
+
+        let optional: Vec<_> = sets.iter().map(Set::is_optional).collect();
+        assert_eq!(optional, [false, false, false, true, true]);
+        assert_eq!(code("2-4x8, 5"), "bad-item");
+        assert_eq!(code("4-4x8"), "bad-item");
+    }
+
+    #[test]
+    fn sides_can_differ() {
+        let sets = parse_sets("10/8, 10/10, 10/side").unwrap();
+
+        let expected = [
+            Amount::Sides {
+                left: 10.0,
+                right: 8.0,
+            },
+            Amount::Exact(10.0),
+            Amount::Exact(10.0),
+        ];
+        let reps: Vec<_> = sets.iter().filter_map(Set::reps).collect();
+        assert_eq!(reps, expected);
+        assert!(sets.iter().all(Set::is_per_side));
+        for text in ["max/max", "5+/5", "30s/30", "20m/20km", "10/8/6"] {
+            assert_eq!(code(text), "bad-item", "{text}");
+        }
+    }
+
+    #[test]
     fn shared_values_only_fill_gaps() {
         let sets = parse_sets("5 @9, 8, @7").unwrap();
 
@@ -279,6 +394,7 @@ mod tests {
     #[test]
     fn commas_between_digits() {
         assert_eq!(parse_sets("8,8,6 @9").unwrap().len(), 3);
+        assert_eq!(parse_sets("10/8,9/8").unwrap().len(), 2);
         assert_eq!(parse_sets("5 80kg, 5 82.5kg").unwrap().len(), 2);
         for text in [
             "82,5kg",

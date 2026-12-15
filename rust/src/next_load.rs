@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use crate::aliases::Aliases;
+use crate::error::ParseError;
 use crate::model::file::{Exercise, File, Name, Session, Status};
 use crate::model::progress::{Change, NextLoad, Progress, Rule};
 use crate::model::set::{Amount, Load, Set, Weight};
@@ -14,43 +16,52 @@ use crate::progress::check_fit;
 /// Files with errors can lead to wrong loads, so check [`File::errors`] first.
 /// The exercises come in the order in which they first appear.
 ///
+/// # Errors
+///
+/// Returns [`ParseError::BadAlias`] when the aliases of the files contradict each
+/// other.
+///
 /// # Examples
 ///
 /// ```
 /// let program = gymlang::parse("# Upper\nBench: 3x5 100kg\n  progress: linear +2.5kg");
 /// let log = gymlang::parse("# [x] 2026-12-15 Upper\nBench: 3x5 100kg");
 ///
-/// let next = gymlang::next_loads(&[program, log]);
+/// let next = gymlang::next_loads(&[program, log])?;
 ///
 /// assert_eq!(next[0].loads()[0].to_string(), "102.5kg");
+/// # Ok::<(), gymlang::ParseError>(())
 /// ```
-#[must_use]
-pub fn next_loads(files: &[File]) -> Vec<NextLoad> {
-    histories(files).iter().filter_map(next_load).collect()
+pub fn next_loads(files: &[File]) -> Result<Vec<NextLoad>, ParseError> {
+    let aliases = Aliases::read(files.iter().map(|file| &file.metadata))?;
+    let histories = histories(files, &aliases);
+    Ok(histories.iter().filter_map(next_load).collect())
 }
 
-/// Every appearance of one exercise in sessions of one name, oldest first.
+/// Every appearance of one exercise in sessions of one name, oldest first. Timed
+/// groups are left out.
 struct History<'a> {
     session: Option<&'a Name>,
     exercise: &'a Name,
     entries: Vec<&'a Exercise>,
 }
 
-fn histories(files: &[File]) -> Vec<History<'_>> {
+fn histories<'a>(files: &'a [File], aliases: &'a Aliases) -> Vec<History<'a>> {
     let mut histories: Vec<History<'_>> = Vec::new();
     // Where each history is in the list. The number tells apart an exercise
     // that appears more than once in a session.
     let mut positions = HashMap::new();
     for session in in_time_order(files) {
         let mut appearances = HashMap::new();
-        for entry in &session.exercises {
-            let appearance: &mut u32 = appearances.entry(&entry.name).or_default();
-            let key = (session.name.as_ref(), &entry.name, *appearance);
+        for entry in session.exercises.iter().filter(|e| e.group.is_none()) {
+            let name = aliases.resolve(&entry.name);
+            let appearance: &mut u32 = appearances.entry(name).or_default();
+            let key = (session.name.as_ref(), name, *appearance);
             *appearance += 1;
             let position = *positions.entry(key).or_insert_with(|| {
                 histories.push(History {
                     session: session.name.as_ref(),
-                    exercise: &entry.name,
+                    exercise: name,
                     entries: Vec::new(),
                 });
                 histories.len() - 1
@@ -142,12 +153,13 @@ fn has_same_loads(one: &Exercise, other: &Exercise) -> bool {
         .eq(other.sets.iter().map(Set::load))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The order matters: a list of verdicts is worth its lowest one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Verdict {
-    Success,
+    Failure,
     /// Between the two, or impossible to tell.
     Neither,
-    Failure,
+    Success,
 }
 
 /// Compares what was done with what was planned. One failed set is enough for a
@@ -156,16 +168,15 @@ fn judge(exercise: &Exercise, rule: Rule) -> Verdict {
     if exercise.result.is_empty() {
         return Verdict::Neither;
     }
-    let mut verdict = Verdict::Success;
-    for (index, planned) in exercise.sets.iter().enumerate() {
-        let done = exercise.result.get(index);
-        match done.map_or(Verdict::Failure, |done| judge_set(planned, done, rule)) {
-            Verdict::Success => {}
-            Verdict::Neither => verdict = Verdict::Neither,
-            Verdict::Failure => return Verdict::Failure,
-        }
-    }
-    verdict
+    let required = exercise.sets.iter().enumerate();
+    required
+        .filter(|(_, planned)| !planned.optional)
+        .map(|(index, planned)| {
+            let done = exercise.result.get(index);
+            done.map_or(Verdict::Failure, |done| judge_set(planned, done, rule))
+        })
+        .min()
+        .unwrap_or(Verdict::Neither)
 }
 
 fn judge_set(planned: &Set, done: &Set, rule: Rule) -> Verdict {
@@ -177,14 +188,20 @@ fn judge_set(planned: &Set, done: &Set, rule: Rule) -> Verdict {
     let Some((measure, target)) = planned.target() else {
         return Verdict::Neither;
     };
-    let Some(reached) = done.measured(measure).map(Amount::low) else {
+    let Some(reached) = done.measured(measure) else {
         return Verdict::Neither;
     };
+    let [left, right] = target.sides();
+    let [left_reached, right_reached] = reached.sides();
+    judge_side(left, left_reached, rule).min(judge_side(right, right_reached, rule))
+}
+
+fn judge_side(target: Amount, reached: Amount, rule: Rule) -> Verdict {
     let goal = match rule {
         Rule::Linear => target.low(),
         Rule::Double => target.high(),
     };
-    let reached = round(reached);
+    let reached = round(reached.low());
     if reached < round(target.low()) {
         Verdict::Failure
     } else if reached < round(goal) {
@@ -197,25 +214,23 @@ fn judge_set(planned: &Set, done: &Set, rule: Rule) -> Verdict {
 /// Whether at least the planned load was used. Returns `None` when the two
 /// can't be compared.
 fn reaches_load(planned: Option<Load>, done: Option<Load>) -> Option<bool> {
-    let added = |weight: Option<Weight>| weight.map_or(0.0, |w| w.unit.to_kilograms(w.value));
-    let (planned, done) = match (planned?, done?) {
-        (
-            Load::Weight {
-                value: planned,
-                unit: planned_unit,
-            },
-            Load::Weight {
-                value: done,
-                unit: done_unit,
-            },
-        ) => (
-            planned_unit.to_kilograms(planned.low()),
-            done_unit.to_kilograms(done.low()),
-        ),
-        (Load::Bodyweight(planned), Load::Bodyweight(done)) => (added(planned), added(done)),
-        (Load::Weight { .. } | Load::Percent(_) | Load::Bodyweight(_), _) => return None,
-    };
-    Some(round(done) >= round(planned))
+    let (planned, done) = (planned?, done?);
+    if matches!(planned, Load::Bodyweight(_)) != matches!(done, Load::Bodyweight(_)) {
+        return None;
+    }
+    Some(round(total_kilograms(done)?) >= round(total_kilograms(planned)?))
+}
+
+/// Returns the weight of a load, both hands together and without the body.
+fn total_kilograms(load: Load) -> Option<f64> {
+    match load {
+        Load::Weight { value, unit, each } => {
+            let hands = if each { 2.0 } else { 1.0 };
+            Some(unit.to_kilograms(value.low()) * hands)
+        }
+        Load::Bodyweight(added) => Some(added.map_or(0.0, |w| w.unit.to_kilograms(w.value))),
+        Load::Percent(_) => None,
+    }
 }
 
 /// Returns the changed load, or `None` for a load that can't change that way.
@@ -225,11 +240,11 @@ fn apply(change: Change, load: Load, progress: &Progress) -> Option<Load> {
         Change::Increase => increase(load, progress.increase),
         Change::Deload => {
             let percent = progress.deload?.percent;
-            let Load::Weight { value, unit } = load else {
+            let Load::Weight { value, unit, each } = load else {
                 return None;
             };
             let value = value.map(|value| round(value * (100.0 - percent) / 100.0));
-            Some(Load::Weight { value, unit })
+            Some(Load::Weight { value, unit, each })
         }
         Change::Blocked => None,
     }
@@ -237,9 +252,9 @@ fn apply(change: Change, load: Load, progress: &Progress) -> Option<Load> {
 
 fn increase(load: Load, by: Weight) -> Option<Load> {
     match load {
-        Load::Weight { value, unit } => {
+        Load::Weight { value, unit, each } => {
             let value = value.map(|value| round(value + by.value));
-            Some(Load::Weight { value, unit })
+            Some(Load::Weight { value, unit, each })
         }
         Load::Bodyweight(added) => {
             let value = round(added.map_or(0.0, |added| added.value) + by.value);
@@ -269,6 +284,7 @@ mod tests {
 
     fn changes(source: &str) -> Vec<Change> {
         next_loads(&[parse(source)])
+            .unwrap()
             .iter()
             .map(NextLoad::change)
             .collect()
@@ -294,6 +310,26 @@ mod tests {
             Verdict::Failure
         );
         assert_eq!(verdict("2x8 20kg", "oops", Rule::Linear), Verdict::Neither);
+    }
+
+    #[test]
+    fn both_sides_and_both_hands_count() {
+        let linear = |sets, did| verdict(sets, did, Rule::Linear);
+
+        assert_eq!(linear("10/side 20kg", "10/8"), Verdict::Failure);
+        assert_eq!(linear("10/8 20kg", "10/8"), Verdict::Success);
+        assert_eq!(linear("8 24kg", "8 12kg each"), Verdict::Success);
+        assert_eq!(linear("8 12kg each", "8 11kg"), Verdict::Failure);
+    }
+
+    #[test]
+    fn optional_sets_are_not_judged() {
+        assert_eq!(verdict("1-2x8 20kg", "8", Rule::Linear), Verdict::Success);
+        assert_eq!(
+            verdict("1-2x8 20kg", "8, 5", Rule::Linear),
+            Verdict::Success
+        );
+        assert_eq!(verdict("2-3x8 20kg", "8", Rule::Linear), Verdict::Failure);
     }
 
     #[test]

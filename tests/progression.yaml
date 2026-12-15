@@ -1,9 +1,10 @@
 # Shared tests for tools that work out the next load.
 #
 # Each test has one or more `files`, given in this order, and the `next` list
-# described in SPEC.md under Progression. The files have no errors.
+# described in SPEC.md under Progression, or the code of an `error` when there is
+# no list. Each file has no errors by itself.
 
-version: 0.1
+version: 0.2
 
 tests:
   linear goes up after a success:
@@ -368,3 +369,124 @@ tests:
     next:
       - {session: Carry, exercise: Sled, change: increase, loads: [{value: 55, unit: kg}]}
       - {session: Carry, exercise: Bench, change: increase, loads: [{value: 230, unit: lb}]}
+
+  one weight in each hand:
+    files:
+      - |
+        # 2026-12-01 Arms
+        Curl: 1x8-12 12kg each
+          progress: double +2kg
+          did: 12
+        Press: 1x8 20kg each
+          progress: linear +2kg, deload 10% after 1
+          did: 8 18kg
+        Row: 1x8 24kg
+          progress: linear +2kg
+          did: 8 12kg each
+    next:
+      - {session: Arms, exercise: Curl, change: increase, loads: [{value: 14, unit: kg, each: true}]}
+      - {session: Arms, exercise: Press, change: deload, loads: [{value: 18, unit: kg, each: true}]}
+      - {session: Arms, exercise: Row, change: increase, loads: [{value: 26, unit: kg}]}
+
+  each side has to reach the target:
+    files:
+      - |
+        # 2026-12-01 Legs
+        Split squat: 1x10/side 16kg
+          progress: linear +2kg, deload 50% after 1
+          did: 10/8
+        Lunge: 1x8-10/side 16kg
+          progress: double +2kg
+          did: 10/9
+        Step-up: 1x10/8 16kg
+          progress: linear +2kg, deload 50% after 1
+          did: 9/9
+        Pistol: 1x10/8 16kg
+          progress: linear +2kg
+          did: 10/8
+    next:
+      - {session: Legs, exercise: Split squat, change: deload, loads: [{value: 8, unit: kg}]}
+      - {session: Legs, exercise: Lunge, change: keep, loads: [{value: 16, unit: kg}]}
+      - {session: Legs, exercise: Step-up, change: deload, loads: [{value: 8, unit: kg}]}
+      - {session: Legs, exercise: Pistol, change: increase, loads: [{value: 18, unit: kg}]}
+
+  optional sets never count:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Skipped: 1-2x8 20kg
+          progress: linear +2kg
+          did: 8
+        Failed: 1-2x8 20kg
+          progress: linear +2kg, deload 10% after 1
+          did: 8, 5
+        [x] As written: 1-2x8 20kg
+          progress: linear +2kg
+        Too few: 2-3x8 20kg
+          progress: linear +2kg
+          did: 8
+    next:
+      - {session: Upper, exercise: Skipped, change: increase, loads: [{value: 22, unit: kg}, {value: 22, unit: kg}]}
+      - {session: Upper, exercise: Failed, change: increase, loads: [{value: 22, unit: kg}, {value: 22, unit: kg}]}
+      - {session: Upper, exercise: As written, change: increase, loads: [{value: 22, unit: kg}, {value: 22, unit: kg}]}
+      - {session: Upper, exercise: Too few, change: keep, loads: [{value: 20, unit: kg}, {value: 20, unit: kg}, {value: 20, unit: kg}]}
+
+  aliases share one history across files:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench, Panca piana]}
+        ---
+        # Upper
+        bench: 1x5 100kg
+          progress: linear +2.5kg, deload 10% after 2
+      - |
+        # 2026-12-01 Upper
+        Panca piana: 1x5 100kg
+          did: 4
+        # 2026-12-03 Upper
+        BENCH PRESS: 1x5 100kg
+          did: 4
+    next:
+      - {session: Upper, exercise: Bench press, change: deload, loads: [{value: 90, unit: kg}]}
+
+  files that contradict each other about an alias:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench]}
+        ---
+      - |
+        ---
+        aliases: {Bench pull: [Bench]}
+        ---
+        # [x] 2026-12-01 Upper
+        Squat: 1x5 100kg
+          progress: linear +2.5kg
+    error: bad-alias
+
+  a rule in a repeated block:
+    files:
+      - |
+        = Weeks 1-4, repeat 4
+        # Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 102.5kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 105, unit: kg}]}
+
+  timed groups are left out:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Pull-up: 1x5 bw
+          progress: linear +2.5kg
+          did: 5
+        # [x] 2026-12-03 Upper
+        * AMRAP 12min
+        Pull-up: 5
+    next:
+      - {session: Upper, exercise: Pull-up, change: increase, loads: [{bodyweight: true, value: 2.5, unit: kg}]}

@@ -64,8 +64,11 @@ fn shared_progression_tests() {
         for file in &files {
             assert_eq!(file.errors(), [], "{name}");
         }
-        let want = &test["next"];
-        let got = serde_json::to_value(gymlang::next_loads(&files)).unwrap();
+        let want = test.get("error").unwrap_or_else(|| &test["next"]);
+        let got = match gymlang::next_loads(&files) {
+            Ok(next_loads) => serde_json::to_value(next_loads).unwrap(),
+            Err(error) => json!(error.code()),
+        };
         if *want != got {
             failures.push(format!("{name}:\n  want {want}\n  got  {got}"));
         }
@@ -98,7 +101,8 @@ fn snippets_in_the_spec_have_no_errors() {
         .split("```")
         .skip(1)
         .step_by(2)
-        .filter(|snippet| snippet.starts_with('\n') && !snippet.starts_with("\nfile "))
+        .filter_map(|snippet| snippet.strip_prefix('\n'))
+        .filter(|snippet| !snippet.starts_with("file "))
         .collect();
 
     for snippet in &snippets {

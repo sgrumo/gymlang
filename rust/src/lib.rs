@@ -18,6 +18,7 @@
 //! assert_eq!(squat.result().len(), 3);
 //! ```
 
+mod aliases;
 mod error;
 mod model;
 mod next_load;
@@ -25,6 +26,7 @@ mod parser;
 mod progress;
 mod scanner;
 mod sets;
+mod timed;
 
 pub use error::{ParseError, Problem, Warning};
 pub use model::file::{Block, Exercise, File, Mark, Name, Session, Status};
@@ -32,5 +34,6 @@ pub use model::progress::{Change, Deload, NextLoad, Progress, Rule};
 pub use model::set::{
     Amount, Distance, DistanceUnit, Effort, Load, Seconds, Set, Tempo, Weight, WeightUnit,
 };
+pub use model::timed::{Format, Score, TimedGroup};
 pub use next_load::next_loads;
 pub use parser::parse;

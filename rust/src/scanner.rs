@@ -216,7 +216,27 @@ impl<'a> Scanner<'a> {
         Ok(found.map(|(value, ())| value))
     }
 
-    /// Reads `80kg`, `80%`, `bw` or `bw+10kg`.
+    /// Reads the length of something that has one: no range, and not in metres.
+    pub(crate) fn time_span(&mut self) -> Result<Option<Seconds>, ParseError> {
+        self.refuse_metres()?;
+        let mut ahead = *self;
+        let seconds = ahead.duration()?.filter(|time| time.amount().is_exact());
+        if seconds.is_some() {
+            *self = ahead;
+        }
+        Ok(seconds)
+    }
+
+    /// Refuses `2m` where a time belongs, because it probably means minutes.
+    pub(crate) fn refuse_metres(&self) -> Result<(), ParseError> {
+        let mut ahead = *self;
+        match ahead.quantity(|unit| (unit == "m").then_some(()))? {
+            Some(_) => Err(ParseError::MinutesAsM),
+            None => Ok(()),
+        }
+    }
+
+    /// Reads `80kg`, `12kg each`, `80%`, `bw` or `bw+10kg`.
     pub(crate) fn load(&mut self) -> Result<Option<Load>, ParseError> {
         if self.eat("bw") {
             return self
@@ -224,7 +244,12 @@ impl<'a> Scanner<'a> {
                 .map(|added| Some(Load::Bodyweight(added)));
         }
         if let Some((value, unit)) = self.quantity(weight_unit)? {
-            return Ok(Some(Load::Weight { value, unit }));
+            let mut ahead = *self;
+            let each = ahead.eat(" each") && ahead.at_boundary();
+            if each {
+                *self = ahead;
+            }
+            return Ok(Some(Load::Weight { value, unit, each }));
         }
         Ok(self.percent()?.map(Load::Percent))
     }

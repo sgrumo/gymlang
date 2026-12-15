@@ -7,7 +7,7 @@
 #   warnings  same, for warnings
 # Lines are counted from 1.
 
-version: 0.1
+version: 0.2
 
 tests:
   empty file:
@@ -484,3 +484,520 @@ tests:
       back squat: 5 80%
       Deadlift: 5 80%
     warnings: [{line: 5, code: unknown-max}]
+
+  one weight in each hand:
+    source: |
+      # 2026-12-15
+      A: 8 12kg each
+      B: 1x8, 1x8 10-12 lb Each
+      C: 8 24kg
+        did: 8 12kg each
+      D: 8 12kg each
+        did: 8 14kg
+      E: 8 12kg each
+        did: 8
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 8, load: {value: 12, unit: kg, each: true}}]}
+              - name: B
+                status: planned
+                sets:
+                  - {reps: 8}
+                  - {reps: 8, load: {value: {min: 10, max: 12}, unit: lb, each: true}}
+              - name: C
+                status: done
+                sets: [{reps: 8, load: {value: 24, unit: kg}}]
+                result: [{reps: 8, load: {value: 12, unit: kg, each: true}}]
+              - name: D
+                status: done
+                sets: [{reps: 8, load: {value: 12, unit: kg, each: true}}]
+                result: [{reps: 8, load: {value: 14, unit: kg, each: true}}]
+              - name: E
+                status: done
+                sets: [{reps: 8, load: {value: 12, unit: kg, each: true}}]
+                result: [{reps: 8, load: {value: 12, unit: kg, each: true}}]
+    warnings: [{line: 3, code: unknown-load}]
+
+  each needs a weight:
+    source: |
+      A: 8 80% each
+      B: 8 bw each
+      C: 8 bw+10kg each
+      D: 8 each
+      E: 8 12kgeach
+      F: 8 12kg each each
+    errors:
+      - {line: 1, code: bad-item}
+      - {line: 2, code: bad-item}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+
+  different work on each side:
+    source: |
+      # 2026-12-15
+      A: 1x10/side 16kg
+        did: 10/8
+      B: 2x10/8
+      C: 30s/25s
+      D: 20m/15m
+      E: 10/10
+      F: 8
+        did: 10/8,9/8,7
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - name: A
+                status: done
+                sets: [{reps: 10, per_side: true, load: {value: 16, unit: kg}}]
+                result: [{reps: {left: 10, right: 8}, per_side: true, load: {value: 16, unit: kg}}]
+              - name: B
+                status: planned
+                sets:
+                  - {reps: {left: 10, right: 8}, per_side: true}
+                  - {reps: {left: 10, right: 8}, per_side: true}
+              - {name: C, status: planned, sets: [{time: {left: 30, right: 25}, per_side: true}]}
+              - {name: D, status: planned, sets: [{distance: {value: {left: 20, right: 15}, unit: m}, per_side: true}]}
+              - {name: E, status: planned, sets: [{reps: 10, per_side: true}]}
+              - name: F
+                status: done
+                sets: [{reps: 8}]
+                result:
+                  - {reps: {left: 10, right: 8}, per_side: true}
+                  - {reps: {left: 9, right: 8}, per_side: true}
+                  - {reps: 7}
+
+  sides that can't be read:
+    source: |
+      A: 8-12/8
+      B: 8/max
+      C: 10/8/6
+      D: 30s/25
+      E: 20m/15yd
+      F: 10/8+
+      G: 5+/5
+      H: 10/
+    errors:
+      - {line: 1, code: bad-item}
+      - {line: 2, code: bad-item}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+      - {line: 7, code: bad-item}
+      - {line: 8, code: bad-item}
+
+  a range of sets:
+    source: |
+      # 2026-12-15
+      A: 1-2x8 60kg
+      [x] B: 1x5, 1 - 2 x 8
+      [x] C: 1-2x8, @8
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - name: A
+                status: planned
+                sets:
+                  - {reps: 8, load: {value: 60, unit: kg}}
+                  - {reps: 8, optional: true, load: {value: 60, unit: kg}}
+              - name: C
+                mark: done
+                status: done
+                sets: [{reps: 8, effort: 8}, {reps: 8, optional: true, effort: 8}]
+                result: [{reps: 8, effort: 8}]
+    errors: [{line: 3, code: bad-item}]
+
+  ranges of sets that can't be read:
+    source: |
+      # 2026-12-15
+      A: 4-3x8
+      B: 0-3x8
+      C: 3-101x8
+      D: 3-3x8
+      E: 3-4x8, 1x15
+      F: 8
+        did: 3-4x8
+    errors:
+      - {line: 2, code: bad-item}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+      - {line: 8, code: inexact-result}
+
+  aliases share a one-rep max:
+    source: |
+      ---
+      aliases: {Bench press: [Bench, Panca  piana], Squat: Back squat}
+      maxes: {Bench: 100kg, Squat: 140kg}
+      ---
+      panca piana: 5 80%
+      BENCH PRESS: 5 80%
+      Back squat: 5 80%
+      Row: 5 80%
+    metadata:
+      aliases: {Bench press: [Bench, Panca  piana], Squat: Back squat}
+      maxes: {Bench: 100kg, Squat: 140kg}
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: panca piana, status: planned, sets: [{reps: 5, load: {percent: 80}}]}
+              - {name: BENCH PRESS, status: planned, sets: [{reps: 5, load: {percent: 80}}]}
+              - {name: Back squat, status: planned, sets: [{reps: 5, load: {percent: 80}}]}
+              - {name: Row, status: planned, sets: [{reps: 5, load: {percent: 80}}]}
+    warnings: [{line: 8, code: unknown-max}]
+
+  an alias for two exercises:
+    source: |
+      ---
+      aliases: {Bench press: [Bench], Bench pull: [bench]}
+      maxes: {Bench press: 100kg}
+      ---
+      Bench: 5 80%
+    errors: [{line: 1, code: bad-alias}]
+    warnings: [{line: 5, code: unknown-max}]
+
+  an alias with aliases:
+    source: |
+      ---
+      aliases: {Bench press: [Bench], Bench: [Panca piana]}
+      ---
+      Bench: 5
+    errors: [{line: 1, code: bad-alias}]
+
+  aliases that can't be read:
+    source: |
+      ---
+      aliases: {Bench press: [[Bench]]}
+      ---
+      Bench: 5
+    errors: [{line: 1, code: bad-alias}]
+
+  a repeated block:
+    source: |
+      = Weeks 1-4, repeat 4
+      # Upper
+      A: 5
+      = Legs, heavy
+      = REPEAT 2
+      = Push, pull,  Repeat  3
+    blocks:
+      - name: Weeks 1-4
+        repeat: 4
+        sessions:
+          - name: Upper
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+      - {name: "Legs, heavy"}
+      - {repeat: 2}
+      - {name: "Push, pull", repeat: 3}
+
+  repeats that can't be read:
+    source: |
+      = Week 1, repeat
+      = Week 2, repeat four
+      = Week 3, repeat 1
+      = Week 4, repeat 101
+      = Repeat week
+      = Week 5, repeated
+    blocks:
+      - {name: "Week 1, repeat"}
+      - {name: "Week 2, repeat four"}
+      - {name: "Week 3, repeat 1"}
+      - {name: "Week 4, repeat 101"}
+      - {name: Repeat week}
+      - {name: "Week 5, repeated"}
+    errors:
+      - {line: 1, code: bad-repeat}
+      - {line: 2, code: bad-repeat}
+      - {line: 3, code: bad-repeat}
+      - {line: 4, code: bad-repeat}
+      - {line: 5, code: bad-repeat}
+
+  nothing is logged in a repeated block:
+    source: |
+      = Weeks 1-4, repeat 4
+      # [x] 2026-12-15 Upper
+      bodyweight: 80kg
+      [-] A: 5
+        did: 5
+        warmup: 3
+      * [x] AMRAP 12min
+        did: 7 rounds
+      B: 5
+      = Week 5
+      # 2026-12-15 Upper
+      A: 5
+        did: 5
+    blocks:
+      - name: Weeks 1-4
+        repeat: 4
+        sessions:
+          - name: Upper
+            groups: [{format: amrap, time: 720, status: planned}]
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}], warmup: [{reps: 3}]}
+              - {name: B, group: 0, status: planned, sets: [{reps: 5}]}
+      - name: Week 5
+        sessions:
+          - name: Upper
+            date: "2026-12-15"
+            exercises:
+              - {name: A, status: done, sets: [{reps: 5}], result: [{reps: 5}]}
+    errors:
+      - {line: 2, code: log-in-repeat}
+      - {line: 3, code: log-in-repeat}
+      - {line: 4, code: log-in-repeat}
+      - {line: 5, code: log-in-repeat}
+      - {line: 7, code: log-in-repeat}
+      - {line: 8, code: log-in-repeat}
+
+  bodyweight:
+    source: |
+      # 2026-12-15
+      bodyweight: 78.5 KG
+      A: 5
+      # 2026-12-16
+      A: 5
+      Bodyweight: 173lb
+        did: 4
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            bodyweight: {value: 78.5, unit: kg}
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+          - date: "2026-12-16"
+            bodyweight: {value: 173, unit: lb}
+            exercises:
+              - {name: A, status: done, sets: [{reps: 5}], result: [{reps: 4}]}
+
+  bodyweight without a session line:
+    source: |
+      bodyweight: 78kg
+      A: 5
+        did: 5
+    blocks:
+      - sessions:
+          - bodyweight: {value: 78, unit: kg}
+            exercises:
+              - {name: A, status: done, sets: [{reps: 5}], result: [{reps: 5}]}
+    warnings: [{line: 1, code: undated-result}]
+
+  bodyweight that can't be read:
+    source: |
+      # 2026-12-15
+      bodyweight: 78,5kg
+      bodyweight: 78
+      bodyweight: 78-79kg
+      bodyweight: 0kg
+      bodyweight: 78kg each
+      bodyweight:
+      bodyweight: 78kg
+      bodyweight: 79kg
+      + bodyweight: 5
+      [x] bodyweight: 5
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            bodyweight: {value: 78, unit: kg}
+    errors:
+      - {line: 2, code: decimal-comma}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+      - {line: 7, code: bad-item}
+      - {line: 9, code: duplicate-line}
+      - {line: 10, code: no-exercise}
+      - {line: 11, code: bad-name}
+
+  timed groups:
+    source: |
+      # 2026-12-15 Conditioning
+      * amrap 12 min
+        did: 7 rounds + 12 reps
+      > Hot in here.
+      Pull-up: 5 bw
+      > Kipping.
+      Air squat: 15
+      * EMOM 10:00
+      Burpee: 8
+      *
+      Plank: 30s
+      * For time
+      * 5 Rounds for time, cap 20min
+      Run: 400m
+    blocks:
+      - sessions:
+          - name: Conditioning
+            date: "2026-12-15"
+            groups:
+              - {format: amrap, time: 720, status: done, result: {rounds: 7, reps: 12}, notes: [Hot in here.]}
+              - {format: emom, time: 600, status: planned}
+              - {format: for-time, status: planned}
+              - {format: for-time, rounds: 5, cap: 1200, status: planned}
+            exercises:
+              - {name: Pull-up, group: 0, status: done, sets: [{reps: 5, load: {bodyweight: true}}], notes: [Kipping.]}
+              - {name: Air squat, group: 0, status: done, sets: [{reps: 15}]}
+              - {name: Burpee, group: 1, status: planned, sets: [{reps: 8}]}
+              - {name: Plank, status: planned, sets: [{time: 30}]}
+              - {name: Run, group: 3, status: planned, sets: [{distance: {value: 400, unit: m}}]}
+
+  results of timed groups:
+    source: |
+      # 2026-12-15
+      * For time
+        did: 6:42
+      * 3 rounds for time
+        did: 1 round 1 rep
+      * AMRAP 5min
+        did: 45 reps
+      * EMOM 5min
+        did: 5 rounds
+      * AMRAP 5min
+        did: 7 rounds+12 reps
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            groups:
+              - {format: for-time, status: done, result: {time: 402}}
+              - {format: for-time, rounds: 3, status: done, result: {rounds: 1, reps: 1}}
+              - {format: amrap, time: 300, status: done, result: {rounds: 0, reps: 45}}
+              - {format: emom, time: 300, status: done, result: {rounds: 5}}
+              - {format: amrap, time: 300, status: done, result: {rounds: 7, reps: 12}}
+
+  marks on timed groups:
+    source: |
+      # [x] 2026-12-15
+      * AMRAP 5min
+      A: 5
+      * [-] AMRAP 5min
+      B: 5
+      [x] C: 5
+      * [ ] AMRAP 5min
+      D: 5
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            mark: done
+            groups:
+              - {format: amrap, time: 300, status: done}
+              - {format: amrap, time: 300, mark: skipped, status: skipped}
+              - {format: amrap, time: 300, mark: open, status: planned}
+            exercises:
+              - {name: A, group: 0, status: done, sets: [{reps: 5}]}
+              - {name: B, group: 1, status: skipped, sets: [{reps: 5}]}
+              - {name: C, group: 1, mark: done, status: done, sets: [{reps: 5}]}
+              - {name: D, group: 2, status: planned, sets: [{reps: 5}]}
+
+  timed groups that can't be read:
+    source: |
+      # 2026-12-15
+      A: 5
+      * Fran
+      > about Fran
+      B: oops
+        did: 5
+      + C: 5
+      * AMRAP
+      * AMRAP 12m
+      * AMRAP 10-12min
+      * EMOM 10 rounds
+      * 0 rounds for time
+      * For time, cap
+      * For time cap 5min
+      * For time, cap 5m
+      * 101 rounds for time
+      * [y] AMRAP 5min
+      * [x]
+      D: 5
+      *
+      E: 5
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+              - {name: E, status: planned, sets: [{reps: 5}]}
+    errors:
+      - {line: 3, code: bad-timed}
+      - {line: 8, code: bad-timed}
+      - {line: 9, code: minutes-as-m}
+      - {line: 10, code: bad-timed}
+      - {line: 11, code: bad-timed}
+      - {line: 12, code: bad-timed}
+      - {line: 13, code: bad-timed}
+      - {line: 14, code: bad-timed}
+      - {line: 15, code: minutes-as-m}
+      - {line: 16, code: bad-timed}
+      - {line: 17, code: bad-mark}
+      - {line: 18, code: bad-timed}
+
+  details in the wrong place of a timed group:
+    source: |
+      # 2026-12-15
+      Z: 5
+      * AMRAP 5min
+      + Y: 5
+        warmup: 5
+      * AMRAP 5min
+        warmup: 5
+        did: 5 rounds
+        did: 6 rounds
+      A: 5
+        did: 5
+        progress: linear +2.5kg
+        warmup: 3
+      * [-] AMRAP 5min
+        did: 5 rounds
+      * AMRAP 5min
+        did: 4:30
+      B: 5
+      * For time
+        did: 6m
+      * For time
+        did: 5-6 rounds
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            groups:
+              - {format: amrap, time: 300, status: planned}
+              - {format: amrap, time: 300, status: done, result: {rounds: 5}}
+              - {format: amrap, time: 300, mark: skipped, status: done, result: {rounds: 5}}
+              - {format: amrap, time: 300, status: done}
+              - {format: for-time, status: done}
+              - {format: for-time, status: done}
+            exercises:
+              - {name: Z, status: planned, sets: [{reps: 5}]}
+              - {name: A, group: 1, status: done, sets: [{reps: 5}]}
+              - {name: B, group: 3, status: done, sets: [{reps: 5}]}
+    errors:
+      - {line: 4, code: no-exercise}
+      - {line: 7, code: no-exercise}
+      - {line: 9, code: duplicate-line}
+      - {line: 11, code: timed-detail}
+      - {line: 12, code: timed-detail}
+      - {line: 13, code: timed-detail}
+      - {line: 15, code: conflicting-mark}
+      - {line: 17, code: bad-timed}
+      - {line: 20, code: minutes-as-m}
+      - {line: 22, code: bad-timed}
+
+  undated timed groups:
+    source: |
+      * AMRAP 5min
+        did: 5 rounds
+      A: 5 80%
+      # Upper
+      * [x] AMRAP 5min
+    warnings:
+      - {line: 1, code: undated-result}
+      - {line: 3, code: unknown-max}
+      - {line: 4, code: undated-result}

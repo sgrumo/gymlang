@@ -3,6 +3,7 @@
 pub(crate) mod file;
 pub(crate) mod progress;
 pub(crate) mod set;
+pub(crate) mod timed;
 
 /// For `skip_serializing_if`, which passes the field by reference.
 #[expect(

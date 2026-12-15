@@ -18,6 +18,8 @@ pub struct Set {
     pub(crate) distance: Option<Distance>,
     #[serde(skip_serializing_if = "is_false")]
     pub(crate) per_side: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub(crate) optional: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) load: Option<Load>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,6 +55,12 @@ impl Set {
         self.per_side
     }
 
+    /// Returns whether the set may be left out, such as the fourth of `3-4x8`.
+    #[must_use]
+    pub const fn is_optional(&self) -> bool {
+        self.optional
+    }
+
     /// Returns the load.
     #[must_use]
     pub const fn load(&self) -> Option<Load> {
@@ -77,9 +85,10 @@ impl Set {
         self.tempo.as_ref()
     }
 
-    /// Whether the set has no ranges and no open ends.
+    /// Whether the set has no ranges and no open ends, and isn't optional.
     pub(crate) fn is_exact(&self) -> bool {
-        self.reps.is_none_or(Amount::is_exact)
+        !self.optional
+            && self.reps.is_none_or(Amount::is_exact)
             && self.time.is_none_or(|time| time.0.is_exact())
             && self
                 .distance
@@ -115,7 +124,7 @@ pub(crate) enum Measure {
     Seconds,
 }
 
-/// A number, a range, or a number with an open end.
+/// A number, a range, a number with an open end, or a number for each side.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Amount {
@@ -136,33 +145,53 @@ pub enum Amount {
         #[serde(serialize_with = "plain_number")]
         min: f64,
     },
+    /// `10/8`. Only found in work, never in a load, an effort or a rest.
+    Sides {
+        /// The left side.
+        #[serde(serialize_with = "plain_number")]
+        left: f64,
+        /// The right side, never equal to `left`.
+        #[serde(serialize_with = "plain_number")]
+        right: f64,
+    },
 }
 
 impl Amount {
-    /// Returns whether this is a single known number.
+    /// Returns whether everything is known: no range and no open end.
     #[must_use]
     pub const fn is_exact(self) -> bool {
-        matches!(self, Self::Exact(_))
+        matches!(self, Self::Exact(_) | Self::Sides { .. })
+    }
+
+    /// Returns the amount for the left side and for the right side.
+    pub(crate) const fn sides(self) -> [Self; 2] {
+        match self {
+            Self::Sides { left, right } => [Self::Exact(left), Self::Exact(right)],
+            Self::Exact(_) | Self::Range { .. } | Self::AtLeast { .. } => [self, self],
+        }
     }
 
     pub(crate) const fn is_range(self) -> bool {
         matches!(self, Self::Range { .. })
     }
 
-    /// Returns the number, or the low end.
+    /// Returns the number, the low end, or the lower side.
     pub(crate) const fn low(self) -> f64 {
         match self {
             Self::Exact(value) => value,
             Self::Range { min, .. } | Self::AtLeast { min } => min,
+            Self::Sides { left, right } => left.min(right),
         }
     }
 
-    /// Returns the number, or the high end. An open end has only its low one.
+    /// Returns the number, the high end, or the higher side. An open end has only
+    /// its low one.
     pub(crate) const fn high(self) -> f64 {
         match self {
             Self::Exact(value) => value,
             Self::Range { max, .. } => max,
             Self::AtLeast { min } => min,
+            Self::Sides { left, right } => left.max(right),
         }
     }
 
@@ -175,6 +204,10 @@ impl Amount {
                 max: change(max),
             },
             Self::AtLeast { min } => Self::AtLeast { min: change(min) },
+            Self::Sides { left, right } => Self::Sides {
+                left: change(left),
+                right: change(right),
+            },
         }
     }
 }
@@ -185,6 +218,7 @@ impl fmt::Display for Amount {
             Self::Exact(value) => write!(formatter, "{value}"),
             Self::Range { min, max } => write!(formatter, "{min}-{max}"),
             Self::AtLeast { min } => write!(formatter, "{min}+"),
+            Self::Sides { left, right } => write!(formatter, "{left}/{right}"),
         }
     }
 }
@@ -227,12 +261,7 @@ pub struct Effort(Amount);
 impl Effort {
     /// Returns `None` when the amount goes outside the scale.
     pub(crate) fn new(amount: Amount) -> Option<Self> {
-        let (low, high) = match amount {
-            Amount::Exact(value) => (value, value),
-            Amount::Range { min, max } => (min, max),
-            Amount::AtLeast { min } => (min, 10.0),
-        };
-        (low >= 1.0 && high <= 10.0).then_some(Self(amount))
+        (amount.low() >= 1.0 && amount.high() <= 10.0).then_some(Self(amount))
     }
 
     /// Returns the RPE.
@@ -368,12 +397,14 @@ impl fmt::Display for WeightUnit {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(into = "LoadFields")]
 pub enum Load {
-    /// `80kg`
+    /// `80kg`, or `12kg each`
     Weight {
-        /// The number.
+        /// The number. With `each`, the weight of one.
         value: Amount,
         /// The unit.
         unit: WeightUnit,
+        /// Whether there is one such weight in each hand.
+        each: bool,
     },
     /// `80%`, of the one-rep max.
     Percent(Amount),
@@ -396,7 +427,10 @@ impl Load {
 impl fmt::Display for Load {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Weight { value, unit } => write!(formatter, "{value}{unit}"),
+            Self::Weight { value, unit, each } => {
+                let each = if *each { " each" } else { "" };
+                write!(formatter, "{value}{unit}{each}")
+            }
             Self::Percent(percent) => write!(formatter, "{percent}%"),
             Self::Bodyweight(None) => formatter.write_str("bw"),
             Self::Bodyweight(Some(added)) => write!(formatter, "bw{:+}{}", added.value, added.unit),
@@ -415,6 +449,8 @@ struct LoadFields {
     value: Option<Amount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<WeightUnit>,
+    #[serde(skip_serializing_if = "is_false")]
+    each: bool,
 }
 
 impl From<Load> for LoadFields {
@@ -424,11 +460,13 @@ impl From<Load> for LoadFields {
             percent: None,
             value: None,
             unit: None,
+            each: false,
         };
         match load {
-            Load::Weight { value, unit } => Self {
+            Load::Weight { value, unit, each } => Self {
                 value: Some(value),
                 unit: Some(unit),
+                each,
                 ..empty
             },
             Load::Percent(percent) => Self {
@@ -463,11 +501,16 @@ mod tests {
                 max: 12.0,
             },
             Amount::AtLeast { min: 5.0 },
+            Amount::Sides {
+                left: 10.0,
+                right: 8.0,
+            },
         ];
 
         let written = serde_json::to_string(&amounts).unwrap();
 
-        assert_eq!(written, r#"[8,82.5,{"min":8,"max":12},{"min":5}]"#);
+        let expected = r#"[8,82.5,{"min":8,"max":12},{"min":5},{"left":10,"right":8}]"#;
+        assert_eq!(written, expected);
     }
 
     #[test]
@@ -480,6 +523,12 @@ mod tests {
             Load::Weight {
                 value: Amount::Exact(175.0),
                 unit: WeightUnit::Pound,
+                each: false,
+            },
+            Load::Weight {
+                value: Amount::Exact(12.0),
+                unit: WeightUnit::Kilogram,
+                each: true,
             },
             Load::Percent(Amount::Exact(80.0)),
             Load::Bodyweight(None),
@@ -490,6 +539,7 @@ mod tests {
 
         let expected = json!([
             {"value": 175, "unit": "lb"},
+            {"value": 12, "unit": "kg", "each": true},
             {"percent": 80},
             {"bodyweight": true},
             {"bodyweight": true, "value": -20, "unit": "kg"},
@@ -527,7 +577,14 @@ mod tests {
     #[test]
     fn loads_display_as_they_are_written() {
         for text in [
-            "80kg", "82.5lb", "60-70kg", "80%", "bw", "bw+2.5kg", "bw-20lb",
+            "80kg",
+            "82.5lb",
+            "60-70kg",
+            "12kg each",
+            "80%",
+            "bw",
+            "bw+2.5kg",
+            "bw-20lb",
         ] {
             let load = Scanner::new(text).load().unwrap().unwrap();
 
@@ -565,7 +622,13 @@ mod tests {
             ..exact.clone()
         };
 
+        let optional = Set {
+            optional: true,
+            ..exact.clone()
+        };
+
         assert!(exact.is_exact());
         assert!(!inexact.is_exact());
+        assert!(!optional.is_exact());
     }
 }

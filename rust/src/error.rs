@@ -15,11 +15,20 @@ pub enum ParseError {
     #[error("an exercise is written `Name: sets`; start a note with `>`")]
     MissingColon,
     /// An exercise has no name, or a reserved one.
-    #[error("the exercise has no name, or a reserved one (did, warmup, progress)")]
+    #[error("the exercise has no name, or a reserved one (did, warmup, progress, bodyweight)")]
     BadName,
     /// Square brackets hold something that is not a mark.
     #[error("a mark is [x] for done, [-] for skipped or [ ] for not done yet")]
     BadMark,
+    /// The aliases can't be read, or contradict each other.
+    #[error("{0}")]
+    BadAlias(String),
+    /// A block doesn't say properly how many times it is repeated.
+    #[error("after the block's name, write `, repeat 4`, with a number from 2 to 100")]
+    BadRepeat,
+    /// A timed group or its result can't be read.
+    #[error("{0}")]
+    BadTimed(&'static str),
     /// Part of a set list can't be read, is repeated, or is out of range.
     #[error("{0}")]
     BadItem(String),
@@ -28,7 +37,7 @@ pub enum ParseError {
         "write decimals with a point (82.5kg), or put a space after the comma to start a new set"
     )]
     DecimalComma,
-    /// Rest is written in metres.
+    /// A time is written in metres.
     #[error("`m` means metres; write minutes as `min`")]
     MinutesAsM,
     /// A result holds a range or an open end.
@@ -40,12 +49,20 @@ pub enum ParseError {
          `Easy bike`"
     )]
     NoExercise,
-    /// A second `did:`, `warmup:` or `progress:` for one exercise.
-    #[error("this exercise already has a line like this one")]
+    /// An exercise in a timed group has a detail line.
+    #[error(
+        "in a timed group, `did:` goes right under the `*` line; its exercises have no details"
+    )]
+    TimedDetail,
+    /// A second line of a kind that can be there only once.
+    #[error("there is already a line like this one")]
     DuplicateLine,
-    /// An exercise marked as skipped has a result.
-    #[error("the exercise is marked as skipped, but has a result")]
+    /// Something marked as skipped has a result.
+    #[error("this is marked as skipped, but has a result")]
     ConflictingMark,
+    /// A repeated block holds something that happened.
+    #[error("a repeated block is only a plan; record dates, marks and results in a separate log")]
+    LogInRepeat,
     /// The date or time of a session is wrong.
     #[error("write the date as YYYY-MM-DD and the time as HH:MM, and check that they exist")]
     BadDate,
@@ -63,13 +80,18 @@ impl ParseError {
             Self::MissingColon => "missing-colon",
             Self::BadName => "bad-name",
             Self::BadMark => "bad-mark",
+            Self::BadAlias(_) => "bad-alias",
+            Self::BadRepeat => "bad-repeat",
+            Self::BadTimed(_) => "bad-timed",
             Self::BadItem(_) => "bad-item",
             Self::DecimalComma => "decimal-comma",
             Self::MinutesAsM => "minutes-as-m",
             Self::InexactResult => "inexact-result",
             Self::NoExercise => "no-exercise",
+            Self::TimedDetail => "timed-detail",
             Self::DuplicateLine => "duplicate-line",
             Self::ConflictingMark => "conflicting-mark",
+            Self::LogInRepeat => "log-in-repeat",
             Self::BadDate => "bad-date",
             Self::BadProgress(_) => "bad-progress",
         }
@@ -90,7 +112,7 @@ pub enum Warning {
     UnknownMax,
     /// Some sets have no exact load.
     UnknownLoad,
-    /// Something was done in a session with no date.
+    /// Something was recorded in a session with no date.
     UndatedResult,
 }
 
@@ -116,7 +138,7 @@ impl fmt::Display for Warning {
                 "some sets have no exact load; to give all sets the same one, put it after the \
                  last comma (8, 8, 6, 80kg)"
             }
-            Self::UndatedResult => "this was done, but the session has no date",
+            Self::UndatedResult => "this was recorded, but the session has no date",
         })
     }
 }

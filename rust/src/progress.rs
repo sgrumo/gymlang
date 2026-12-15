@@ -111,6 +111,7 @@ const fn exact_unit(load: Option<Load>) -> Option<Option<WeightUnit>> {
         Some(Load::Weight {
             value: Amount::Exact(_),
             unit,
+            ..
         }) => Some(Some(unit)),
         Some(Load::Bodyweight(Some(added))) => Some(Some(added.unit)),
         Some(Load::Bodyweight(None)) => Some(None),

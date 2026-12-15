@@ -20,7 +20,7 @@ Upper, Bench press: up to 72.5kg
 Upper, Pull-up: stay at bw
 ```
 
-> **Status:** version 0.1, a draft. The format can still change.
+> **Status:** version 0.2, a draft. The format can still change.
 
 ## Why plain text
 
@@ -32,19 +32,24 @@ Upper, Pull-up: stay at bw
 
 | You write | It means |
 |---|---|
-| `= Week 1` | a block of sessions, such as a week |
+| `= Week 1`, `= Weeks 1-4, repeat 4` | a block of sessions, and one that is done 4 times |
 | `# 2026-12-15 Upper` | a session, with an optional date and name |
 | `# [x] 2026-12-15 Upper` | a session done as planned; `[-]` means skipped |
 | `Squat: 3x5 100kg` | an exercise with its sets |
 | `+ Row: 3x10 40kg` | a superset with the exercise above |
+| `* AMRAP 12min` | a timed group; also `EMOM 10min` and `5 rounds for time` |
 | `3x8-12`, `5+`, `max` | a range of reps, at least 5, as many as possible |
-| `30s`, `400m`, `10/side` | time, distance, reps on each side |
-| `80kg`, `80%`, `bw+10kg` | load: a weight, part of your one-rep max, bodyweight plus 10 kg |
+| `3-4x8` | 3 sets, and a fourth if you like |
+| `30s`, `400m` | time, distance |
+| `10/side`, `10/8` | reps on each side, 10 left and 8 right |
+| `80kg`, `12kg each` | a weight in total, one in each hand |
+| `80%`, `bw+10kg` | part of your one-rep max, bodyweight plus 10 kg |
 | `@8`, `rest 90s`, `tempo 3010` | effort (RPE), rest, tempo |
 | `did:`, `warmup:`, `progress:` | what you did, the warm-up, how the load changes |
+| `bodyweight: 78.5kg` | what you weighed that day |
 | `> text`, `// text` | a note, a comment |
 
-[SPEC.md](SPEC.md) has the full rules. There are longer files in [examples](examples): a [program](examples/upper-lower.workout), a [training log](examples/journal.workout) and a [running log](examples/running.workout).
+[SPEC.md](SPEC.md) has the full rules. There are longer files in [examples](examples): a [program](examples/upper-lower.workout), a [training log](examples/journal.workout), a [running log](examples/running.workout) and [timed workouts](examples/conditioning.workout).
 
 ## Try it
 
@@ -77,9 +82,9 @@ The format doesn't belong to one program. If you build a parser in another langu
 
 The [Rust crate](rust) is the reference. It isn't on crates.io yet.
 
-## Open questions
+## Not covered yet
 
-Some things are left out on purpose for now, such as different reps per side and whether a dumbbell weight means one or the pair. The [full list](SPEC.md#open-questions) is in the spec, and ideas are welcome in the [issues](https://github.com/sgrumo/gymlang/issues).
+Some things are left out on purpose for now, such as rep schemes like 21-15-9. The [list](SPEC.md#not-covered-yet) is in the spec, next to [what changed](SPEC.md#changes) in each version. Ideas are welcome in the [issues](https://github.com/sgrumo/gymlang/issues).
 
 ## Licence
 

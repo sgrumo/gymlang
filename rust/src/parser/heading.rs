@@ -1,9 +1,42 @@
-//! Marks, dates and times at the start of a line.
+//! Blocks and sessions: names, repeats, marks, dates and times.
 
 use chrono::{NaiveDate, NaiveTime};
 
 use crate::error::ParseError;
-use crate::model::file::{Mark, Name, Session};
+use crate::model::file::{Block, Mark, Name, Session};
+use crate::scanner::{Scanner, normalize};
+
+/// Reads what follows the `=` of a block line. The block always opens, with the
+/// whole text as its name if the repeat is faulty.
+pub(super) fn read_block(heading: &str) -> (Block, Option<ParseError>) {
+    let (name, last_part) = heading.rsplit_once(',').unwrap_or(("", heading));
+    let (name, repeat, error) = match read_repeat(last_part) {
+        Ok(Some(repeat)) => (name.trim_end(), Some(repeat), None),
+        Ok(None) => (heading, None, None),
+        Err(error) => (heading, None, Some(error)),
+    };
+    let block = Block {
+        name: (!name.is_empty()).then(|| name.to_owned()),
+        repeat,
+        ..Block::default()
+    };
+    (block, error)
+}
+
+/// Reads `repeat 4`. Returns `None` when the text doesn't start with that word.
+fn read_repeat(text: &str) -> Result<Option<u32>, ParseError> {
+    let text = normalize(text);
+    let mut scanner = Scanner::new(&text);
+    if !scanner.eat("repeat") || !scanner.at_boundary() {
+        return Ok(None);
+    }
+    scanner.eat(" ");
+    let times = scanner.integer().map_err(|_| ParseError::BadRepeat)?;
+    times
+        .filter(|times| scanner.is_empty() && (2..=100).contains(times))
+        .map(Some)
+        .ok_or(ParseError::BadRepeat)
+}
 
 /// Reads what follows the `#` of a session line. The session always opens, so
 /// that its exercises don't end up in the one above.
@@ -105,6 +138,24 @@ mod tests {
         let (session, errors) = read_session(heading);
         assert_eq!(session.date(), None, "{heading}");
         (session.name().map(|name| name.as_str().to_owned()), errors)
+    }
+
+    #[test]
+    fn the_last_part_of_a_block_can_repeat_it() {
+        let read = |heading| {
+            let (block, error) = read_block(heading);
+            (block.name().map(str::to_owned), block.repeat(), error)
+        };
+        let named = |name: &str| Some(name.to_owned());
+
+        assert_eq!(read(""), (None, None, None));
+        assert_eq!(read("A, b , Repeat 4"), (named("A, b"), Some(4), None));
+        assert_eq!(read("repeat 4"), (None, Some(4), None));
+        assert_eq!(read("A, repeats"), (named("A, repeats"), None, None));
+        for heading in ["A, repeat", "A, repeat 1", "A, repeat 4 times", "repeat A"] {
+            let expected = (named(heading), None, Some(ParseError::BadRepeat));
+            assert_eq!(read(heading), expected);
+        }
     }
 
     #[test]

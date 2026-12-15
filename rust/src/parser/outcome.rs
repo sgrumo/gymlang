@@ -25,7 +25,10 @@ pub(super) const fn status_of(did: &Did, mark: Option<Mark>) -> Status {
 pub(super) fn resolve_result(did: Did, planned: &[Set], status: Status) -> (Vec<Set>, bool) {
     let mut sets = match did {
         Did::Sets(sets) => sets,
-        Did::Absent if status == Status::Done => return (planned.to_vec(), false),
+        Did::Absent if status == Status::Done => {
+            let required = planned.iter().filter(|set| !set.optional);
+            return (required.cloned().collect(), false);
+        }
         Did::Absent | Did::Faulty => return (Vec::new(), false),
     };
     let mut has_unknown_load = false;
@@ -34,6 +37,15 @@ pub(super) fn resolve_result(did: Did, planned: &[Set], status: Status) -> (Vec<
             break;
         };
         set.per_side |= plan.per_side;
+        if let (
+            Some(Load::Weight { each, .. }),
+            Some(Load::Weight {
+                each: planned_each, ..
+            }),
+        ) = (&mut set.load, plan.load)
+        {
+            *each |= planned_each;
+        }
         if set.load.is_none() {
             set.load = plan.load.filter(|load| Load::is_exact(*load));
             has_unknown_load |= plan.load.is_some() && set.load.is_none();
@@ -77,6 +89,22 @@ mod tests {
 
         assert_eq!(result, sets("5/side 100kg, 8/side 70kg, 6/side 80kg"));
         assert!(!has_unknown_load);
+    }
+
+    #[test]
+    fn each_comes_from_the_plan() {
+        let planned = sets("8 12kg each");
+
+        let (result, _) = resolve_result(Did::Sets(sets("8 14kg, 8")), &planned, Status::Done);
+
+        assert_eq!(result, sets("8 14kg each, 8 12kg each"));
+    }
+
+    #[test]
+    fn done_as_written_leaves_out_optional_sets() {
+        let (result, _) = resolve_result(Did::Absent, &sets("2-3x8"), Status::Done);
+
+        assert_eq!(result, sets("2x8"));
     }
 
     #[test]

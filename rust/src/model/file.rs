@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 
 use super::is_false;
 use super::progress::Progress;
-use super::set::Set;
+use super::set::{Set, Weight};
+use super::timed::TimedGroup;
 use crate::error::{ParseError, Problem, Warning};
 
 /// A parsed file.
@@ -64,6 +65,8 @@ impl File {
 pub struct Block {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) repeat: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) notes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -75,6 +78,13 @@ impl Block {
     #[must_use]
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    /// Returns how many times the block is done, if it is repeated. Its sessions
+    /// are listed once.
+    #[must_use]
+    pub const fn repeat(&self) -> Option<u32> {
+        self.repeat
     }
 
     /// Returns the notes about the whole block.
@@ -104,8 +114,12 @@ pub struct Session {
     pub(crate) time: Option<NaiveTime>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) mark: Option<Mark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bodyweight: Option<Weight>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) notes: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) groups: Vec<TimedGroup>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) exercises: Vec<Exercise>,
 }
@@ -145,13 +159,26 @@ impl Session {
         self.mark
     }
 
+    /// Returns the bodyweight written in this session. It holds for later
+    /// sessions too, until the next one.
+    #[must_use]
+    pub const fn bodyweight(&self) -> Option<Weight> {
+        self.bodyweight
+    }
+
+    /// Returns the timed groups in file order.
+    #[must_use]
+    pub fn groups(&self) -> &[TimedGroup] {
+        &self.groups
+    }
+
     /// Returns the notes about the whole session.
     #[must_use]
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
 
-    /// Returns the exercises in file order.
+    /// Returns the exercises in file order, with those in timed groups.
     #[must_use]
     pub fn exercises(&self) -> &[Exercise] {
         &self.exercises
@@ -162,6 +189,8 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Exercise {
     pub(crate) name: Name,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) group: Option<usize>,
     #[serde(skip_serializing_if = "is_false")]
     pub(crate) superset: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -184,6 +213,13 @@ impl Exercise {
     #[must_use]
     pub const fn name(&self) -> &Name {
         &self.name
+    }
+
+    /// Returns the position of its timed group in [`Session::groups`], if it is
+    /// in one.
+    #[must_use]
+    pub const fn group(&self) -> Option<usize> {
+        self.group
     }
 
     /// Returns whether it is joined to the exercise above it.
@@ -217,7 +253,8 @@ impl Exercise {
     }
 
     /// Returns what was done, one entry per set. It can be empty on an exercise
-    /// that is done, when its `did:` line could not be read.
+    /// that is done: when its `did:` line could not be read, or when the result
+    /// is with its timed group.
     #[must_use]
     pub fn result(&self) -> &[Set] {
         &self.result
@@ -236,8 +273,8 @@ impl Exercise {
     }
 }
 
-/// The name of an exercise or a session. Two names are equal when they match after ignoring
-/// case and repeated spaces.
+/// The name of an exercise or a session. Two names are equal when they match
+/// after ignoring case and repeated spaces.
 #[derive(Debug, Clone)]
 pub struct Name {
     written: String,

@@ -4,6 +4,8 @@ description: Two-week starter block, two days a week
 tags: [strength, beginner]
 maxes:
   Deadlift: 140kg
+aliases:
+  Bench press: [Bench, Panca piana]
 ---
 
 = Week 1
@@ -14,15 +16,14 @@ Bench press: 3x5 70kg, rest 3min
   progress: linear +2.5kg, deload 10% after 3
 Pull-up: 3x6-10 bw, rest 2min
   progress: double +2.5kg
-Dumbbell curl: 3x8-12 12kg
+Dumbbell curl: 3x8-12 12kg each
   progress: double +2kg
 + Triceps pushdown: 3x10-15 25kg, rest 90s
-> 12kg means one dumbbell.
 
 # Lower
 Squat: 1x5 100kg @8, 3x8 85kg, rest 3min
 Deadlift: 3x3 80%, rest 3min
-Split squat: 3x10/side 16kg, rest 90s
+Split squat: 3-4x10/side 16kg each, rest 90s
 Plank: 3x30s+, rest 60s
 
 = Week 2
