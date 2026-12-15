@@ -1,0 +1,402 @@
+# gymlang specification
+
+Version 0.1, draft. "gymlang" is a working title.
+
+gymlang is a plain-text format for training. One file can hold a plan, a log, or both: you write what you intend to do, and record what you did right under it.
+
+```
+# [x] 2026-12-15 Upper A
+
+Bench press: 3x8 80kg @8, rest 2min
+  did: 8, 8, 6 @9
+Pull-up: 3x6 bw
+> Left elbow a bit sore.
+```
+
+This reads: on 15 December I did Upper A. Bench press was planned as 3 sets of 8 at 80 kg, RPE 8; I got 8, 8 and 6, the last one at RPE 9. Pull-ups went exactly as written.
+
+## Principles
+
+1. **It looks like a training notebook.** Someone who lifts can read a file without learning the format.
+2. **Plan and log share one grammar.** Sets are written the same way in both.
+3. **A symbol means one thing.** `@` is always effort, `m` is always metres.
+4. **Mistakes are reported, never guessed at.** A typo must not turn into wrong training data.
+5. **It can be typed on a phone.** Indentation and letter case never matter.
+
+## Files
+
+Files are UTF-8 text with the extension `.workout`. The format is line-based: every line stands on its own, and blank lines are ignored.
+
+| Line starts with | Meaning |
+|---|---|
+| `=` | [block](#blocks), such as a week or a phase |
+| `#` | [session](#sessions) |
+| `>` | [note](#notes-and-comments) |
+| `did:` `warmup:` `progress:` | detail of the exercise above |
+| anything else | [exercise](#exercises) |
+
+A file may open with YAML front matter between two `---` lines. All keys are optional, and unknown keys are kept.
+
+| Key | Meaning | Example |
+|---|---|---|
+| `title` | name of the program or log | `Upper / Lower` |
+| `author`, `source` | who wrote it, where it came from | `https://example.com/plan` |
+| `description` | free text | `Four days, eight weeks` |
+| `tags` | list of labels | `[strength, beginner]` |
+| `maxes` | one-rep max per exercise, used by `%`; an exact weight with its unit | `{Squat: 140kg}` |
+
+## Blocks
+
+`=` opens a block: a week, a phase, or any other group of sessions. It runs until the next block. Blocks don't nest and are optional.
+
+```
+= Week 1
+```
+
+## Sessions
+
+`#` opens a session, which runs until the next session or block. Everything after the `#` is optional, in this order: a [mark](#marks), a date, a time, a name.
+
+```
+# Upper A
+# 2026-12-15 Upper A
+# [x] 2026-12-15 18:30 Upper A
+```
+
+Dates are `YYYY-MM-DD` and times are 24-hour `HH:MM`. A date alone does not mean the session happened; it may be scheduled.
+
+A first word made of a day, a month and a four-digit year in any other form, such as `15/12/2026`, is an error rather than a name. Two-digit years are not checked, because `5/3/1` is a training program.
+
+Exercises written before any `#` belong to a session with no name, so a file with nothing but exercises is valid.
+
+## Exercises
+
+An exercise is a name, a colon, and its sets.
+
+```
+Romanian deadlift: 3x8-10 90kg
+```
+
+The name is everything before the first `:`. Two names are the same exercise when they match after ignoring case and repeated spaces; session names match in the same way. The sets may be left out, for work that wasn't planned:
+
+```
+Dips:
+  did: 12, 10, 8, bw
+```
+
+### Sets
+
+Sets are a list of items separated by commas. An item describes one or more identical sets, with its parts separated by spaces:
+
+```
+Squat: 1x5 120kg @9, 3x8 100kg
+```
+
+**Work** comes first. A number before `x` is the number of sets, from 1 to 100; without it, the item is one set. Numbers have at most nine digits.
+
+| Written | Meaning |
+|---|---|
+| `3x8` | 3 sets of 8 reps |
+| `8` | 1 set of 8 reps |
+| `3x8-12` | 8 to 12 reps |
+| `3x5+` | 5 reps or more |
+| `3xmax` | as many reps as possible |
+| `3x10/side` | 10 reps on each side |
+| `3x30s`, `3x30s+`, `3x30s/side` | time instead of reps |
+| `6x400m` | distance instead of reps |
+| `5km 25min` | distance and time together |
+
+**Load, effort and the rest** follow in any order. Each may appear once per item. Work can't come after them: `80kg 30s` is an error.
+
+| Written | Meaning |
+|---|---|
+| `80kg`, `175lb` | weight; the unit is required |
+| `80%` | percentage of the one-rep max |
+| `bw`, `bw+10kg`, `bw-20kg` | bodyweight, with added weight, with assistance |
+| `@8` | RPE, from 1 to 10. For reps in reserve, subtract from 10: 2 RIR is `@8` |
+| `rest 90s` | rest after each set |
+| `tempo 3010` | lowering, pause, lifting, pause; a digit each, or `X` for explosive |
+
+Weight, percentage, effort, time, distance and rest can also be ranges: `60-70kg`, `70-80%`, `@7-8`, `rest 60-90s`. The second number must be the larger.
+
+### Values shared by several sets
+
+An item with no work in it applies to every set on the line that doesn't have that value already. At least one item on the line must have work.
+
+```
+Bench press: 1x5 100kg, 3x8 80kg, @8, rest 2min
+```
+
+All four sets are at RPE 8 with 2 minutes of rest.
+
+The comma matters. In `8, 8, 6, 80kg` every set is at 80 kg; in `8, 8, 6 80kg` only the last one is. Since the second is usually a slip, tools warn when some sets on a line have a load and others don't.
+
+### Units
+
+| Kind | Units |
+|---|---|
+| Weight | `kg`, `lb` |
+| Time | `s`, `min`, `h`, combined as `1min30s`, or clock form `1:30` and `1:05:00` |
+| Distance | `m`, `km`, `mi`, `yd` |
+
+`m` is always metres. Because `rest 2m` is such an easy slip, it is an error with its own message.
+
+A space between number and unit is allowed (`80 kg`), and so are spaces around `x` (`3 x 8`). Repeated spaces count as one. `×` is read as `x`, and `–` as `-`.
+
+Decimals use a point: `82.5kg`. A decimal comma would be dangerous, since `82,5kg` could be read as 82 reps and then 5 kg. So a comma directly between two digits is only accepted in a plain list of reps such as `8,8,6`: the item before it must be a whole number alone, and the number after it must have no unit. Anything else is an error.
+
+### Supersets
+
+`+` joins an exercise to the one above it. They are done back to back, one set of each in turn.
+
+```
+Incline press: 3x10 60kg
++ Cable row: 3x10 55kg, rest 90s
++ Lateral raise: 3x15 8kg
+```
+
+### Warm-up sets
+
+`warmup:` lists warm-up sets, which tools leave out of volume and progression.
+
+```
+Squat: 3x5 120kg
+  warmup: 5 60kg, 3 90kg, 1 110kg
+```
+
+## Recording what you did
+
+### Marks
+
+A mark goes before a session or an exercise:
+
+| Mark | Meaning |
+|---|---|
+| `[x]` | done as written |
+| `[-]` | skipped |
+| `[ ]` | not done yet |
+
+Anything else in square brackets at that place is an error, so that a slip such as `[ x]` isn't taken for a name.
+
+For a superset line, the mark goes after the `+`: `+ [x] Cable row: 3x10 55kg`.
+
+### Results
+
+`did:` records what actually happened, using the same set notation.
+
+```
+Bench press: 3x8 80kg @8
+  did: 8, 8, 6 @9
+```
+
+- Results are exact: no ranges of any kind, rest included, no `+`, no `max`. A failed set is `0`.
+- If a set has no load, it takes the load of the planned set in the same position. Extra sets take it from the last planned set. `/side` carries over in the same way.
+- Nothing else carries over. In particular, the planned effort is a target, not a result.
+- If the planned load is a range, there is nothing exact to carry over. The load stays unknown and tools warn about it.
+
+### Status
+
+Every exercise is planned, done or skipped. The first rule that applies decides:
+
+1. It has `did:`: **done**, with those sets.
+2. It has its own mark: that mark decides.
+3. Its session has a mark: that mark decides.
+4. Otherwise: **planned**.
+
+So the quickest way to log is to mark the session `[x]` and add `did:` only where things went differently. A log with no plan works the same way: mark the session and write what you did.
+
+An exercise that is done as written has its planned sets as its result. If those hold a range or a `+`, the result does too: the target was met, but the exact number isn't known.
+
+## Progression
+
+`progress:` says how the load changes next time. There are two rules:
+
+```
+Squat: 3x5 100kg
+  progress: linear +2.5kg, deload 10% after 3
+Dumbbell curl: 3x8-12 12kg
+  progress: double +2kg
+```
+
+| Rule | Load goes up when | A failure is |
+|---|---|---|
+| `linear` | every set reached its target (the low end, for a range) | any set below that |
+| `double` | every set reached the top of its range | any set below the bottom of its range |
+
+The load must be exact, in the same unit as the increase: a weight, or bodyweight with or without added weight. `double` needs a range as the target of every set, such as `3x8-12`. `deload` needs a plain weight.
+
+### Judging a session
+
+Planned and done sets are compared in order.
+
+- The target is the planned reps. For work without reps it is the distance, and without that the time.
+- A set below its planned load is a failure, whatever the reps. So is a missing set. Extra sets don't count.
+- A set done as written reached its target, but for a range only the low end.
+- Units are converted to kilograms, metres and seconds, and rounded to three decimals, before comparing. Some results can't be compared: no readable result, a percentage against a weight, a weight against bodyweight, seconds against reps. Unless another set failed, such a session is neither a success nor a failure.
+
+### The next load
+
+The next load is worked out from the last time the exercise was done, starting from the load that was planned then, not the one that was lifted.
+
+- **Increase:** after a success, the increase is added to the load of every set.
+- **Deload:** after enough failures in a row, `deload 10% after 3` takes 10% off the load of every set.
+- **Keep:** otherwise, the load stays as it is.
+
+Failures in a row are counted back from the last time. The count stops at the first session that wasn't a failure, or that had different planned loads. So it starts again after a deload.
+
+Loads are rounded to three decimals. Rounding to the plates you own is up to the app.
+
+### Which sessions count
+
+- Sessions with the same name form one history, also across files. Sessions without a name form one together. Names match as exercise names do.
+- Within it, an exercise is followed by its name. If it appears twice in a session, the first is compared with the first and the second with the second.
+- Sessions are ordered by date and time. Within a date, one with no time comes first. A session with no date goes right after the one above it in its file, or before all dated ones if there is none above. Equal ones stay in file order.
+- Planned and skipped exercises are passed over.
+- A `progress:` line also holds for later sessions, until another one replaces it. It counts even if its own exercise is only planned, so a log can rely on the rule in the program file.
+- If the rule doesn't fit the sets planned the last time, the next load is **blocked**: tools say so instead of giving a load.
+
+### The result
+
+Tools that work out next loads produce a list, in the order in which the exercises first appear once the sessions are sorted. Each entry has `session`, `exercise`, `change` and `loads`:
+
+- `session` and `exercise` are names, written as they first appear. `session` is left out if it has no name.
+- `change` is `increase`, `deload`, `keep` or `blocked`.
+- `loads` holds one load per planned set, and is left out when blocked.
+
+Exercises with no rule, or never done, are not listed. Files with errors should be fixed first, because a misread line can lead to a wrong load.
+
+Anything more elaborate, such as weekly waves, is written out week by week using blocks.
+
+## Notes and comments
+
+`>` is a note. It belongs to the nearest exercise, session or block above it, or to the file if there is none. Consecutive notes stay separate lines. To comment on a whole session, put the note right under the session line, before the first exercise.
+
+`//` starts a comment, at the start of a line or after a space, and runs to the end of the line. Because of the space rule, links such as `https://example.com` are safe. Comments are not part of the data.
+
+## Keeping a log
+
+These are conventions, not grammar.
+
+- **Fill in the plan.** Mark sessions and add `did:` in the program file itself. Good for a program you run once.
+- **Keep a journal.** Leave the program, with its `progress:` lines, untouched and copy each session into a log file with its date. Each entry carries its own copy of the plan, so changing the program later doesn't rewrite history.
+
+Tools recognise a session by its name, so keep names stable.
+
+## Data model
+
+Parsers produce this structure. Empty and absent values are left out.
+
+```
+file      metadata, notes, blocks, errors, warnings
+block     name, notes, sessions
+session   name, date, time, mark, notes, exercises
+exercise  name, superset, mark, status, sets, warmup, result, progress, notes
+set       reps, time, distance, per_side, load, effort, rest, tempo
+```
+
+- Sessions before any `=` go in a block with no name.
+- `mark` is `done`, `skipped` or `open`. `status` is `planned`, `done` or `skipped`.
+- `sets`, `warmup` and `result` hold one entry per set: `3x8` becomes three.
+- `superset` is `true` on an exercise joined to the one above it.
+- A number is plain (`8`), a range (`{min: 8, max: 12}`), or open-ended (`{min: 5}` for `5+`, `{min: 0}` for `max`).
+- `time` and `rest` are in seconds. `distance` is `{value, unit}`.
+- `load` is `{value, unit}`, `{percent}`, or `{bodyweight: true}` with `value` and `unit` for added weight, negative for assistance.
+- `progress` is `{rule, increase: {value, unit}, deload: {percent, after}}`.
+
+## Errors and warnings
+
+A parser reports every problem with its line number and carries on. It skips a faulty line, with these rules so that nothing is attached to the wrong place:
+
+- A faulty exercise line takes its details, its notes and the supersets joined to it along.
+- A session with a bad mark, date or time still opens. The text from the faulty part on becomes its name, and a bad time takes the date along.
+- Faulty front matter is left out. If it has no closing `---`, only its first line is.
+- An exercise with a faulty `did:` is done, with no result.
+- A set list is reported once, with its first problem from left to right. Only a decimal comma is looked for before everything else.
+- With `conflicting-mark`, `did:` wins.
+- With `duplicate-line`, the first one wins.
+
+| Error | When |
+|---|---|
+| `bad-front-matter` | the front matter isn't closed, or isn't a YAML mapping |
+| `missing-colon` | an exercise line has no `:` |
+| `bad-name` | an exercise has no name, or a reserved one |
+| `bad-mark` | square brackets at the place of a mark hold something else |
+| `bad-item` | part of a set list can't be read, is repeated, or is out of range |
+| `decimal-comma` | a comma sits between digits outside a plain list of reps |
+| `minutes-as-m` | `rest` is followed by a number and `m` |
+| `inexact-result` | `did:` holds a range, `+` or `max` |
+| `no-exercise` | `did:`, `warmup:`, `progress:` or `+` has no exercise above it in the session |
+| `duplicate-line` | a second `did:`, `warmup:` or `progress:` for one exercise |
+| `conflicting-mark` | an exercise marked `[-]` has `did:` |
+| `bad-date` | a session starts with a date or time that doesn't exist or isn't written `YYYY-MM-DD` and `HH:MM` |
+| `bad-progress` | the rule can't be read, or doesn't fit the sets |
+
+| Warning | When |
+|---|---|
+| `unknown-max` | `%` is used and `maxes` has no usable entry for the exercise |
+| `unknown-load` | a result has no load because the planned one is a range, or some sets on a line have a load and others don't |
+| `undated-result` | an exercise is done in a session with no date |
+
+Errors and warnings are listed in line order. Each warning is given once per exercise, on the exercise's line; `undated-result` is given once per session, on the session's line, or on the first exercise if there is no session line.
+
+## Grammar
+
+Extended Backus–Naur form, applied to one line at a time after removing front matter, comments, and spaces at both ends. Keywords and units match in any letter case.
+
+```ebnf
+line      = block | session | note | detail | exercise ;
+
+block     = "=", [ name ] ;
+session   = "#", [ mark ], [ date, [ time of day ] ], [ name ] ;
+note      = ">", text ;
+detail    = ( "did" | "warmup" ), ":", sets
+          | "progress", ":", progress ;
+exercise  = [ "+" ], [ mark ], exercise name, ":", [ sets ] ;
+
+mark      = "[x]" | "[-]" | "[ ]" ;
+name      = ? any text ? ;
+exercise name = ? any text without ":" ? ;
+
+sets      = item, { ",", item } ;
+item      = work, { measure | setting }
+          | setting, { setting } ;
+
+work      = [ integer, "x" ], amount, [ "/side" ] ;
+amount    = integer, [ "-", integer | "+" ]
+          | "max"
+          | duration, [ "+" ]
+          | measure ;
+measure   = duration | distance ;
+setting   = load | effort | rest | tempo ;
+
+load      = number, [ "-", number ], ( "kg" | "lb" | "%" )
+          | "bw", [ ( "+" | "-" ), number, ( "kg" | "lb" ) ] ;
+effort    = "@", number, [ "-", number ] ;
+rest      = "rest", duration ;
+tempo     = "tempo", 4 * ( digit | "X" ) ;
+
+duration  = number, [ "-", number ], ( "s" | "min" | "h" )
+          | [ integer, "h" ], [ integer, "min" ], [ integer, "s" ]   (* at least two *)
+          | integer, ":", digit, digit, [ ":", digit, digit ] ;
+distance  = number, [ "-", number ], ( "m" | "km" | "mi" | "yd" ) ;
+
+progress  = ( "linear" | "double" ), "+", number, ( "kg" | "lb" ),
+            [ ",", "deload", number, "%", "after", integer ] ;
+
+number    = integer, [ ".", digit, { digit } ] ;
+integer   = digit, { digit } ;
+```
+
+`did`, `warmup` and `progress` are reserved and can't be exercise names. For general warm-up work, use a name such as `Easy bike: 10min`.
+
+## Open questions
+
+These are left out of 0.1 on purpose.
+
+1. **Dumbbells.** Is `24kg` one dumbbell or the pair? For now, write the weight of one and say so in a note. Volume can't be compared across exercises until this is settled.
+2. **Different reps per side.** `did:` can't say 8 left, 7 right.
+3. **Exercise names.** "Bench", "Bench press" and "Panca piana" are three exercises. A shared alias file could join them.
+4. **Reuse.** Referring to another session or file, so that a long program doesn't repeat itself.
+5. **Variable set counts**, such as 3 to 4 sets.
+6. **Bodyweight over time**, needed to work out the load of `bw` sets.
+7. **CrossFit-style formats** (AMRAP, EMOM, for time). WODCraft already covers these well.

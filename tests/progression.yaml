@@ -1,0 +1,370 @@
+# Shared tests for tools that work out the next load.
+#
+# Each test has one or more `files`, given in this order, and the `next` list
+# described in SPEC.md under Progression. The files have no errors.
+
+version: 0.1
+
+tests:
+  linear goes up after a success:
+    files:
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 100kg, 2x8 80kg
+          progress: linear +2.5kg
+    next:
+      - session: Upper
+        exercise: Bench
+        change: increase
+        loads:
+          - {value: 102.5, unit: kg}
+          - {value: 82.5, unit: kg}
+          - {value: 82.5, unit: kg}
+
+  linear is happy with the low end of a range:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 2x8-12 80kg
+          progress: linear +2.5kg
+          did: 8, 9
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 82.5, unit: kg}, {value: 82.5, unit: kg}]}
+
+  linear stays after one failure:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 2x5 80kg
+          progress: linear +2.5kg, deload 10% after 2
+          did: 5, 4
+    next:
+      - {session: Upper, exercise: Bench, change: keep, loads: [{value: 80, unit: kg}, {value: 80, unit: kg}]}
+
+  deload after failures in a row:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 72.5kg
+          progress: linear +2.5kg, deload 10% after 2
+          did: 4
+        # 2026-12-03 Upper
+        Bench: 1x5 72.5kg
+          did: 3
+    next:
+      - {session: Upper, exercise: Bench, change: deload, loads: [{value: 65.25, unit: kg}]}
+
+  a deload starts the count again:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg, deload 10% after 2
+          did: 4
+        # 2026-12-03 Upper
+        Bench: 1x5 100kg
+          did: 4
+        # 2026-12-05 Upper
+        Bench: 1x5 90kg
+          did: 4
+    next:
+      - {session: Upper, exercise: Bench, change: keep, loads: [{value: 90, unit: kg}]}
+
+  a success breaks the row:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg, deload 10% after 2
+          did: 4
+        # 2026-12-03 Upper
+        Bench: 1x5 100kg
+          did: 5
+        # 2026-12-05 Upper
+        Bench: 1x5 100kg
+          did: 4
+    next:
+      - {session: Upper, exercise: Bench, change: keep, loads: [{value: 100, unit: kg}]}
+
+  skipped and planned sessions are passed over:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg, deload 10% after 2
+          did: 4
+        # [-] 2026-12-03 Upper
+        Bench: 1x5 100kg
+        # 2026-12-05 Upper
+        Bench: 1x5 100kg
+          did: 4
+        # 2026-12-07 Upper
+        Bench: 1x5 120kg
+    next:
+      - {session: Upper, exercise: Bench, change: deload, loads: [{value: 90, unit: kg}]}
+
+  double waits for the top of the range:
+    files:
+      - |
+        # 2026-12-01 Arms
+        Curl: 2x8-12 12kg
+          progress: double +2kg
+          did: 12, 11
+        Dips: 2x8-12 bw
+          progress: double +2.5kg
+          did: 12, 13
+    next:
+      - {session: Arms, exercise: Curl, change: keep, loads: [{value: 12, unit: kg}, {value: 12, unit: kg}]}
+      - session: Arms
+        exercise: Dips
+        change: increase
+        loads:
+          - {bodyweight: true, value: 2.5, unit: kg}
+          - {bodyweight: true, value: 2.5, unit: kg}
+
+  double only fails below the range:
+    files:
+      - |
+        # 2026-12-01 Arms
+        Curl: 1x8-12 20kg
+          progress: double +2kg, deload 10% after 1
+          did: 9
+        Press: 1x8-12 20kg
+          progress: double +2kg, deload 10% after 1
+          did: 7
+    next:
+      - {session: Arms, exercise: Curl, change: keep, loads: [{value: 20, unit: kg}]}
+      - {session: Arms, exercise: Press, change: deload, loads: [{value: 18, unit: kg}]}
+
+  done as written is the low end of a range:
+    files:
+      - |
+        # [x] 2026-12-01 Arms
+        Curl: 1x8-12 12kg
+          progress: double +2kg
+        Press: 1x5+ 40kg
+          progress: linear +2kg
+    next:
+      - {session: Arms, exercise: Curl, change: keep, loads: [{value: 12, unit: kg}]}
+      - {session: Arms, exercise: Press, change: increase, loads: [{value: 42, unit: kg}]}
+
+  lighter, missing and extra sets:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Lighter: 2x5 80kg
+          progress: linear +5kg, deload 50% after 1
+          did: 5, 5 75kg
+        Missing: 2x5 80kg
+          progress: linear +5kg, deload 50% after 1
+          did: 5
+        Extra: 2x5 80kg
+          progress: linear +5kg, deload 50% after 1
+          did: 5, 5, 1
+        Heavier: 1x5 80kg
+          progress: linear +5kg
+          did: 5 90kg
+    next:
+      - {session: Upper, exercise: Lighter, change: deload, loads: [{value: 40, unit: kg}, {value: 40, unit: kg}]}
+      - {session: Upper, exercise: Missing, change: deload, loads: [{value: 40, unit: kg}, {value: 40, unit: kg}]}
+      - {session: Upper, exercise: Extra, change: increase, loads: [{value: 85, unit: kg}, {value: 85, unit: kg}]}
+      - {session: Upper, exercise: Heavier, change: increase, loads: [{value: 85, unit: kg}]}
+
+  assistance shrinks to plain bodyweight:
+    files:
+      - |
+        # [x] 2026-12-01 Upper
+        Pull-up: 2x5 bw-2.5kg
+          progress: linear +2.5kg
+    next:
+      - {session: Upper, exercise: Pull-up, change: increase, loads: [{bodyweight: true}, {bodyweight: true}]}
+
+  time and distance can be targets:
+    files:
+      - |
+        # 2026-12-01 Carry
+        Plank: 1x30s 10kg
+          progress: linear +5kg
+          did: 45s
+        Farmer walk: 1x40m 30s 24kg
+          progress: linear +4kg
+          did: 0.05km 40s
+    next:
+      - {session: Carry, exercise: Plank, change: increase, loads: [{value: 15, unit: kg}]}
+      - {session: Carry, exercise: Farmer walk, change: increase, loads: [{value: 28, unit: kg}]}
+
+  pounds and kilograms compare by weight:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg
+          did: 5 225lb
+        Row: 1x5 100kg
+          progress: linear +2.5kg
+          did: 5 215lb
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 102.5, unit: kg}]}
+      - {session: Upper, exercise: Row, change: keep, loads: [{value: 100, unit: kg}]}
+
+  results that can't be compared change nothing:
+    files:
+      - |
+        ---
+        maxes: {Bench: 100kg}
+        ---
+        # 2026-12-01 Upper
+        Bench: 1x5 80kg
+          progress: linear +5kg, deload 10% after 1
+          did: 5 90%
+        Dips: 1x5 bw
+          progress: linear +5kg
+          did: 5 80kg
+        Plank: 1x10 5kg
+          progress: linear +5kg, deload 10% after 1
+          did: 30s
+        Mixed: 2x10 5kg
+          progress: linear +5kg, deload 10% after 1
+          did: 30s, 8
+    next:
+      - {session: Upper, exercise: Bench, change: keep, loads: [{value: 80, unit: kg}]}
+      - {session: Upper, exercise: Dips, change: keep, loads: [{bodyweight: true}]}
+      - {session: Upper, exercise: Plank, change: keep, loads: [{value: 5, unit: kg}]}
+      - {session: Upper, exercise: Mixed, change: deload, loads: [{value: 4.5, unit: kg}, {value: 4.5, unit: kg}]}
+
+  a log uses the rule of the program:
+    files:
+      - |
+        # Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg
+      - |
+        # [x] 2026-12-01 upper
+        BENCH: 1x5 100kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 102.5, unit: kg}]}
+
+  a newer rule replaces the old one:
+    files:
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +5kg
+        # [x] 2026-12-03 Upper
+        Bench: 1x5 105kg
+          progress: linear +1kg
+        # 2026-12-05 Upper
+        Bench: 1x5 106kg
+          progress: linear +10kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 106, unit: kg}]}
+
+  a log can be written newest first:
+    files:
+      - |
+        # [x] 2026-12-03 18:00 Upper
+        Bench: 1x5 110kg
+        # [x] 2026-12-03 07:00 Upper
+        Bench: 1x5 105kg
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +5kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 115, unit: kg}]}
+
+  a session with no date follows the one above it:
+    files:
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +5kg
+        # [x] Upper
+        Bench: 1x5 105kg
+        # [x] 2026-11-30 Upper
+        Bench: 1x5 90kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 110, unit: kg}]}
+
+  sessions with other names are other histories:
+    files:
+      - |
+        # [x] 2026-12-01 Heavy
+        Squat: 1x5 100kg
+          progress: linear +5kg
+        # [x] 2026-12-03 Light
+        Squat: 1x10 60kg
+          progress: linear +2.5kg
+        # [x] 2026-12-04
+        Squat: 1x1 120kg
+          progress: linear +1kg
+    next:
+      - {session: Heavy, exercise: Squat, change: increase, loads: [{value: 105, unit: kg}]}
+      - {session: Light, exercise: Squat, change: increase, loads: [{value: 62.5, unit: kg}]}
+      - {exercise: Squat, change: increase, loads: [{value: 121, unit: kg}]}
+
+  the same exercise twice in a session:
+    files:
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x3 100kg
+          progress: linear +5kg
+        Bench: 1x10 60kg
+          progress: linear +2.5kg
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 105, unit: kg}]}
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 62.5, unit: kg}]}
+
+  a rule that no longer fits is blocked:
+    files:
+      - |
+        # Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg
+        Row: 1x5 100kg
+          progress: linear +2.5kg
+      - |
+        # [x] 2026-12-01 Upper
+        Bench: 1x5 225lb
+        Row:
+          did: 5 100kg
+    next:
+      - {session: Upper, exercise: Bench, change: blocked}
+      - {session: Upper, exercise: Row, change: blocked}
+
+  nothing to say without a rule or a result:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 100kg
+          progress: linear +2.5kg
+        Row: 1x5 100kg
+          did: 5
+    next: []
+
+  loads are rounded to three decimals:
+    files:
+      - |
+        # 2026-12-01 Upper
+        Bench: 1x5 60.1kg
+          progress: linear +0.2kg
+          did: 5
+        Row: 1x5 33.335kg
+          progress: linear +5kg, deload 33.3% after 1
+          did: 4
+    next:
+      - {session: Upper, exercise: Bench, change: increase, loads: [{value: 60.3, unit: kg}]}
+      - {session: Upper, exercise: Row, change: deload, loads: [{value: 22.234, unit: kg}]}
+
+  converted units are rounded before comparing:
+    files:
+      - |
+        # 2026-12-01 Carry
+        Sled: 1x1.1km 50kg
+          progress: linear +5kg
+          did: 1100m
+        Bench: 1x5 225lb
+          progress: linear +5lb
+          did: 5 102.058kg
+    next:
+      - {session: Carry, exercise: Sled, change: increase, loads: [{value: 55, unit: kg}]}
+      - {session: Carry, exercise: Bench, change: increase, loads: [{value: 230, unit: lb}]}

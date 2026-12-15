@@ -1,0 +1,486 @@
+# Shared tests for gymlang parsers.
+#
+# Each test has a `source` and the expected result in the data model of SPEC.md.
+# Parsers must match it exactly. Empty and absent values are left out.
+#   blocks    expected blocks; left out when the test is only about errors or warnings
+#   errors    list of {line, code}; none expected when left out
+#   warnings  same, for warnings
+# Lines are counted from 1.
+
+version: 0.1
+
+tests:
+  empty file:
+    source: ""
+    blocks: []
+
+  one exercise without a session:
+    source: |
+      Squat: 2x5 100kg
+    blocks:
+      - sessions:
+          - exercises:
+              - name: Squat
+                status: planned
+                sets:
+                  - {reps: 5, load: {value: 100, unit: kg}}
+                  - {reps: 5, load: {value: 100, unit: kg}}
+
+  front matter, block, session:
+    source: |
+      ---
+      title: Test
+      ---
+      = Week 1
+      > Easy week.
+      # 2026-12-15 18:30 Upper A
+      Squat: 5
+    metadata: {title: Test}
+    blocks:
+      - name: Week 1
+        notes: [Easy week.]
+        sessions:
+          - name: Upper A
+            date: "2026-12-15"
+            time: "18:30"
+            exercises:
+              - {name: Squat, status: planned, sets: [{reps: 5}]}
+
+  reps forms:
+    source: |
+      A: 8-12
+      B: 5+
+      C: max
+      D: 10/side
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: {min: 8, max: 12}}]}
+              - {name: B, status: planned, sets: [{reps: {min: 5}}]}
+              - {name: C, status: planned, sets: [{reps: {min: 0}}]}
+              - {name: D, status: planned, sets: [{reps: 10, per_side: true}]}
+
+  time and distance:
+    source: |
+      A: 30s+
+      B: 1min30s
+      C: 1:05:00
+      D: 5km 25min
+      E: 30s/side
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{time: {min: 30}}]}
+              - {name: B, status: planned, sets: [{time: 90}]}
+              - {name: C, status: planned, sets: [{time: 3900}]}
+              - {name: D, status: planned, sets: [{distance: {value: 5, unit: km}, time: 1500}]}
+              - {name: E, status: planned, sets: [{time: 30, per_side: true}]}
+
+  loads:
+    source: |
+      ---
+      maxes: {C: 100kg}
+      ---
+      A: 5 60-70kg
+      B: 5 175lb
+      C: 5 80%
+      D: 5 bw
+      E: 5 bw+10kg
+      F: 5 bw-20kg
+    metadata: {maxes: {C: 100kg}}
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 5, load: {value: {min: 60, max: 70}, unit: kg}}]}
+              - {name: B, status: planned, sets: [{reps: 5, load: {value: 175, unit: lb}}]}
+              - {name: C, status: planned, sets: [{reps: 5, load: {percent: 80}}]}
+              - {name: D, status: planned, sets: [{reps: 5, load: {bodyweight: true}}]}
+              - {name: E, status: planned, sets: [{reps: 5, load: {bodyweight: true, value: 10, unit: kg}}]}
+              - {name: F, status: planned, sets: [{reps: 5, load: {bodyweight: true, value: -20, unit: kg}}]}
+
+  effort, rest and tempo:
+    source: |
+      A: 5 @7-8 rest 60-90s tempo 31X0
+    blocks:
+      - sessions:
+          - exercises:
+              - name: A
+                status: planned
+                sets:
+                  - {reps: 5, effort: {min: 7, max: 8}, rest: {min: 60, max: 90}, tempo: 31X0}
+
+  shared values fill only what is missing:
+    source: |
+      A: 1x5 100kg @9, 1x8 80kg, @8, rest 2min
+    blocks:
+      - sessions:
+          - exercises:
+              - name: A
+                status: planned
+                sets:
+                  - {reps: 5, load: {value: 100, unit: kg}, effort: 9, rest: 120}
+                  - {reps: 8, load: {value: 80, unit: kg}, effort: 8, rest: 120}
+
+  loose typing:
+    source: |
+      BENCH press : 1 × 8–10 82.5 KG @8 Rest 90 s
+        DID: 8
+    blocks:
+      - sessions:
+          - exercises:
+              - name: BENCH press
+                status: done
+                sets:
+                  - {reps: {min: 8, max: 10}, load: {value: 82.5, unit: kg}, effort: 8, rest: 90}
+                result:
+                  - {reps: 8, load: {value: 82.5, unit: kg}}
+    warnings: [{line: 1, code: undated-result}]
+
+  superset, warm-up and note:
+    source: |
+      A: 10
+      > first
+      > second
+      + B: 12
+        warmup: 5 20kg
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 10}], notes: [first, second]}
+              - name: B
+                superset: true
+                status: planned
+                sets: [{reps: 12}]
+                warmup: [{reps: 5, load: {value: 20, unit: kg}}]
+
+  comments and links:
+    source: |
+      // a comment
+      A: 5 // another
+      > See https://example.com // gone
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 5}], notes: ["See https://example.com"]}
+
+  results take the planned load but not the effort:
+    source: |
+      # 2026-12-15
+      A: 1x5 100kg @8, 1x8 80kg @8
+        did: 5, 8 @9, 6
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - name: A
+                status: done
+                sets:
+                  - {reps: 5, load: {value: 100, unit: kg}, effort: 8}
+                  - {reps: 8, load: {value: 80, unit: kg}, effort: 8}
+                result:
+                  - {reps: 5, load: {value: 100, unit: kg}}
+                  - {reps: 8, load: {value: 80, unit: kg}, effort: 9}
+                  - {reps: 6, load: {value: 80, unit: kg}}
+
+  results keep per side:
+    source: |
+      # 2026-12-15
+      A: 1x10/side 16kg
+        did: 9
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - name: A
+                status: done
+                sets: [{reps: 10, per_side: true, load: {value: 16, unit: kg}}]
+                result: [{reps: 9, per_side: true, load: {value: 16, unit: kg}}]
+
+  marks decide status:
+    source: |
+      # [x] 2026-12-15
+      A: 5
+      [-] B: 5
+      + [ ] C: 5
+      D:
+        did: 0
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            mark: done
+            exercises:
+              - {name: A, status: done, sets: [{reps: 5}], result: [{reps: 5}]}
+              - {name: B, mark: skipped, status: skipped, sets: [{reps: 5}]}
+              - {name: C, superset: true, mark: open, status: planned, sets: [{reps: 5}]}
+              - {name: D, status: done, result: [{reps: 0}]}
+
+  done as written keeps open targets:
+    source: |
+      # [x] 2026-12-15
+      A: 5+
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            mark: done
+            exercises:
+              - {name: A, status: done, sets: [{reps: {min: 5}}], result: [{reps: {min: 5}}]}
+
+  progression:
+    source: |
+      A: 5 100kg
+        progress: linear +2.5kg, deload 10% after 3
+      B: 8-12 bw
+        progress: double +2.5kg
+    blocks:
+      - sessions:
+          - exercises:
+              - name: A
+                status: planned
+                sets: [{reps: 5, load: {value: 100, unit: kg}}]
+                progress: {rule: linear, increase: {value: 2.5, unit: kg}, deload: {percent: 10, after: 3}}
+              - name: B
+                status: planned
+                sets: [{reps: {min: 8, max: 12}, load: {bodyweight: true}}]
+                progress: {rule: double, increase: {value: 2.5, unit: kg}}
+
+  comma list of reps:
+    source: |
+      A: 8,8,6 @9
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 8}, {reps: 8}, {reps: 6, effort: 9}]}
+
+  decimal commas are refused:
+    source: |
+      A: 3x8 82,5kg
+      B: 82,5 kg
+      C: 5 @8,5
+    errors:
+      - {line: 1, code: decimal-comma}
+      - {line: 2, code: decimal-comma}
+      - {line: 3, code: decimal-comma}
+
+  unreadable sets:
+    source: |
+      A: 3x8 80
+      B: 0x5
+      C: 5 80kg 90kg
+      D: 12-8
+      E: 5 @11
+      F: 5,, 5
+      G: 5, @8, @9
+      H: 80kg
+    errors:
+      - {line: 1, code: bad-item}
+      - {line: 2, code: bad-item}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+      - {line: 7, code: bad-item}
+      - {line: 8, code: bad-item}
+
+  minutes written as m:
+    source: |
+      A: 3x8 rest 2m
+    errors: [{line: 1, code: minutes-as-m}]
+
+  results must be exact:
+    source: |
+      # 2026-12-15
+      A: 8
+        did: 8+
+      B: 8
+        did: 8-10
+      C: 8
+        did: max
+      D: 8
+        did: 8 60-70kg
+    errors:
+      - {line: 3, code: inexact-result}
+      - {line: 5, code: inexact-result}
+      - {line: 7, code: inexact-result}
+      - {line: 9, code: inexact-result}
+
+  structure errors:
+    source: |
+      did: 5
+      + A: 5
+      Just some text
+      # 2026-13-40 Upper
+      # 15/12/2026 Lower
+      # 2026-12-15
+      [-] B: 5
+        did: 5
+        did: 4
+    errors:
+      - {line: 1, code: no-exercise}
+      - {line: 2, code: no-exercise}
+      - {line: 3, code: missing-colon}
+      - {line: 4, code: bad-date}
+      - {line: 5, code: bad-date}
+      - {line: 8, code: conflicting-mark}
+      - {line: 9, code: duplicate-line}
+
+  progression that does not fit:
+    source: |
+      ---
+      maxes: {B: 100kg}
+      ---
+      A: 5 100kg
+        progress: double +2.5kg
+      B: 5 80%
+        progress: linear +2.5kg
+      C: 5 100lb
+        progress: linear +2.5kg
+      D: 5 bw
+        progress: linear +2.5kg, deload 10% after 3
+      E: 5 100kg
+        progress: faster
+    errors:
+      - {line: 5, code: bad-progress}
+      - {line: 7, code: bad-progress}
+      - {line: 9, code: bad-progress}
+      - {line: 11, code: bad-progress}
+      - {line: 13, code: bad-progress}
+
+  a faulty exercise takes its details along:
+    source: |
+      # 2026-12-15
+      A: 5
+      B: 5 oops
+        did: 4
+      > about B
+      + C: 5
+      D: 5
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+              - {name: D, status: planned, sets: [{reps: 5}]}
+    errors: [{line: 3, code: bad-item}]
+
+  a faulty result is not done as written:
+    source: |
+      # [x] 2026-12-15
+      A: 5
+        did: five
+    blocks:
+      - sessions:
+          - date: "2026-12-15"
+            mark: done
+            exercises:
+              - {name: A, status: done, sets: [{reps: 5}]}
+    errors: [{line: 3, code: bad-item}]
+
+  warnings:
+    source: |
+      # [x] Upper
+      A: 3x5 80%
+      B: 8 60-70kg
+        did: 8
+      C:
+        did: 8, 8, 6 80kg
+    warnings:
+      - {line: 1, code: undated-result}
+      - {line: 2, code: unknown-max}
+      - {line: 3, code: unknown-load}
+      - {line: 5, code: unknown-load}
+
+  faulty front matter:
+    source: |
+      ---
+      title: [broken
+      ---
+      A: 5
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+    errors: [{line: 1, code: bad-front-matter}]
+
+  front matter without an end:
+    source: |
+      ---
+      A: 5
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+    errors: [{line: 1, code: bad-front-matter}]
+
+  notes before anything else belong to the file:
+    source: |
+      > About this log.
+      A: 5
+    notes: [About this log.]
+    blocks:
+      - sessions:
+          - exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+
+  names that look a bit like dates:
+    source: |
+      # 5/3/1 Squat
+      # 2026-12-15 25:00 Upper
+    blocks:
+      - sessions:
+          - {name: 5/3/1 Squat}
+          - {name: "2026-12-15 25:00 Upper"}
+    errors: [{line: 2, code: bad-date}]
+
+  faulty marks:
+    source: |
+      # [ x] Upper
+      A: 5
+      [y] B: 5
+        did: 4
+    blocks:
+      - sessions:
+          - name: "[ x] Upper"
+            exercises:
+              - {name: A, status: planned, sets: [{reps: 5}]}
+    errors:
+      - {line: 1, code: bad-mark}
+      - {line: 3, code: bad-mark}
+
+  faulty names:
+    source: |
+      : 5
+      [x] did: 5
+    errors:
+      - {line: 1, code: bad-name}
+      - {line: 2, code: bad-name}
+
+  limits and leftovers:
+    source: |
+      A: 101x5
+      B: 5 1234567890kg
+      C: 5 @80kg
+      D: 3x80kg
+      E: 5 rest 90
+      F: 5 bw+
+      G: 5:60
+      H: 175lb 90s, 8
+      I: oops 82,5kg
+    errors:
+      - {line: 1, code: bad-item}
+      - {line: 2, code: bad-item}
+      - {line: 3, code: bad-item}
+      - {line: 4, code: bad-item}
+      - {line: 5, code: bad-item}
+      - {line: 6, code: bad-item}
+      - {line: 7, code: bad-item}
+      - {line: 8, code: bad-item}
+      - {line: 9, code: decimal-comma}
+
+  maxes need an exact weight:
+    source: |
+      ---
+      maxes: {Back  Squat: 140 kg, Deadlift: 180}
+      ---
+      back squat: 5 80%
+      Deadlift: 5 80%
+    warnings: [{line: 5, code: unknown-max}]
