@@ -2,6 +2,7 @@
 name = "gymlang"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.99"
 description = "Reference parser for gymlang, a plain-text format for training plans and logs"
 publish = false
