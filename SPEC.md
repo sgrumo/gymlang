@@ -1,6 +1,6 @@
 # gymlang specification
 
-Version 0.2, draft. "gymlang" is a working title.
+Version 0.2.1, draft. "gymlang" is a working title.
 
 gymlang is a plain-text format for training. One file can hold a plan, a log, or both: you write what you intend to do, and record what you did right under it.
 
@@ -93,7 +93,7 @@ bodyweight: 78.5kg
 Pull-up: 3x6 bw+10kg
 ```
 
-It holds for later sessions too, until the next one. So the total load here is 88.5 kg, and the log doubles as a history of your weight. Sessions are put in order [as for progression](#which-sessions-count).
+It holds for later sessions too, until the next one. So the [total load](#total-load) here is 88.5 kg, and the log doubles as a history of your weight.
 
 ## Exercises
 
@@ -123,6 +123,8 @@ Panca piana: 3x5 70kg
 ```
 
 An entry is one name or a list of names. Aliases match as exercise names do, and hold for all files that are read together, such as a program and its log. An alias can't stand for two exercises, or have aliases itself.
+
+If `maxes` has different weights for the same exercise, under two of its names, none of them is used.
 
 ### Sets
 
@@ -353,6 +355,30 @@ Exercises with no rule, or never done, are not listed. Files with errors should 
 
 Anything more elaborate, such as weekly waves, is written out week by week using blocks.
 
+## Total load
+
+The total load of a set is everything that was lifted, as one weight:
+
+| Load | Total |
+|---|---|
+| `80kg` | the same: 80 kg |
+| `12kg each` | both weights: 24 kg |
+| `80%` | that part of the one-rep max: 112 kg if it is 140 kg |
+| `bw`, `bw+10kg`, `bw-20kg` | the [bodyweight](#bodyweight) with the added weight, or without the assistance: 88.5 kg for `bw+10kg` at 78.5 kg |
+
+- The bodyweight is the last one written up to that session. One in the session itself counts wherever it stands. Later ones are never used, so before the first one the total is unknown. Sessions are ordered [as for progression](#which-sessions-count), also across files.
+- The one-rep max comes from `maxes` in the same file as the set.
+- The total is in the unit of the bodyweight or the one-rep max, and otherwise in the unit of the load. It is rounded to three decimals.
+- The total is also unknown if the set has no load or a range, or if the assistance is more than the bodyweight.
+
+Tools that work out total loads produce a list with one entry for each exercise that has a result, in the order of the sessions. Planned and skipped exercises, warm-up sets and exercises in timed groups are left out. Each entry has:
+
+- `date` and `session`, if the session has them.
+- `exercise`, its name as written, or its main name if it has aliases.
+- `loads`, one `{value, unit}` for each set of the result, or `null` if the total is unknown.
+
+As with next loads, files with errors should be fixed first, and files that contradict each other about an alias give only the error `bad-alias`.
+
 ## Notes and comments
 
 `>` is a note. It belongs to the nearest exercise, timed group, session or block above it, or to the file if there is none. Consecutive notes stay separate lines. To comment on a whole session, put the note right under the session line, before the first exercise.
@@ -436,7 +462,7 @@ A parser reports every problem with its line number and carries on. It skips a f
 
 | Warning | When |
 |---|---|
-| `unknown-max` | `%` is used and `maxes` has no usable entry for the exercise |
+| `unknown-max` | `%` is used and `maxes` has no usable entry for the exercise, or different ones |
 | `unknown-load` | a result has no load because the planned one is a range, or some sets on a line have a load and others don't |
 | `undated-result` | a session with no date has an exercise or a timed group that is done, or `bodyweight:` |
 
@@ -518,6 +544,11 @@ These are left out of 0.2 on purpose.
 2. **Rep schemes and scaling in timed groups**, such as 21-15-9, alternating minutes in an EMOM, or a lighter version of a named workout. WODCraft covers more of CrossFit.
 
 ## Changes
+
+### 0.2.1
+
+- No new syntax. The spec now says how to work out the [total load](#total-load).
+- Different weights in `maxes` for the same exercise are no longer used.
 
 ### 0.2
 

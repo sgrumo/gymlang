@@ -5,12 +5,14 @@ use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use gymlang::{Change, File, NextLoad};
+use gymlang::{Change, File, NextLoad, ParseError, TotalLoads};
 
 const USAGE: &str = "\
 usage: gymlang FILE...        report errors and warnings
        gymlang --json FILE    print the parsed file as JSON
-       gymlang --next FILE... print the next load of each exercise";
+       gymlang --next FILE... print the next load of each exercise
+       gymlang --loads FILE...
+                              print the total load of each set that was done";
 
 /// Exit code for a file with errors.
 const INVALID: u8 = 1;
@@ -29,7 +31,12 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> io::Result<ExitCode> {
     match args {
         [flag, path] if flag == "--json" => print_json(path),
-        [flag, paths @ ..] if flag == "--next" && !paths.is_empty() => print_next(paths),
+        [flag, paths @ ..] if flag == "--next" && !paths.is_empty() => {
+            print_list(paths, gymlang::next_loads, describe_next)
+        }
+        [flag, paths @ ..] if flag == "--loads" && !paths.is_empty() => {
+            print_list(paths, gymlang::total_loads, describe_total)
+        }
         [first, ..] if !first.starts_with("--") => check(args),
         _ => {
             writeln!(io::stderr(), "{USAGE}")?;
@@ -46,9 +53,13 @@ fn print_json(path: &str) -> io::Result<ExitCode> {
     Ok(exit_code(!file.errors().is_empty()))
 }
 
-/// Prints the next loads, or only the errors if there are any: a misread line
-/// could lead to the wrong load.
-fn print_next(paths: &[String]) -> io::Result<ExitCode> {
+/// Prints what `work_out` finds in the files, a line each. Prints only the errors
+/// if there are any: a misread line could lead to a wrong load.
+fn print_list<T>(
+    paths: &[String],
+    work_out: impl Fn(&[File]) -> Result<Vec<T>, ParseError>,
+    describe: impl Fn(&T) -> String,
+) -> io::Result<ExitCode> {
     let files: Vec<_> = paths
         .iter()
         .map(|path| read(path))
@@ -60,10 +71,10 @@ fn print_next(paths: &[String]) -> io::Result<ExitCode> {
     if files.iter().any(|file| !file.errors().is_empty()) {
         return Ok(exit_code(true));
     }
-    match gymlang::next_loads(&files) {
-        Ok(next_loads) => {
-            for next in next_loads {
-                writeln!(stdout, "{}", describe(&next))?;
+    match work_out(&files) {
+        Ok(list) => {
+            for item in &list {
+                writeln!(stdout, "{}", describe(item))?;
             }
             Ok(exit_code(false))
         }
@@ -74,8 +85,24 @@ fn print_next(paths: &[String]) -> io::Result<ExitCode> {
     }
 }
 
+/// Writes a line such as `2026-12-15 Upper, Pull-up: 88.5kg`.
+fn describe_total(total: &TotalLoads) -> String {
+    let mut loads: Vec<_> = total
+        .loads()
+        .iter()
+        .map(|load| load.map_or_else(|| "unknown".to_owned(), |load| load.to_string()))
+        .collect();
+    loads.dedup();
+    let date = total.date().map(|date| date.to_string());
+    let name = total.session().map(|name| name.as_str().to_owned());
+    let session: Vec<_> = date.into_iter().chain(name).collect();
+    let comma = if session.is_empty() { "" } else { ", " };
+    let (session, loads) = (session.join(" "), loads.join(", "));
+    format!("{session}{comma}{}: {loads}", total.exercise().as_str())
+}
+
 /// Writes a line such as `Upper, Bench press: up to 72.5kg`.
-fn describe(next: &NextLoad) -> String {
+fn describe_next(next: &NextLoad) -> String {
     let mut loads: Vec<_> = next.loads().iter().map(ToString::to_string).collect();
     loads.dedup();
     let loads = loads.join(", ");

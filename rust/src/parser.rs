@@ -3,13 +3,13 @@
 mod heading;
 mod outcome;
 
-use std::collections::HashSet;
 use std::mem;
 
 use serde_json::{Map, Value};
 
 use crate::aliases::Aliases;
 use crate::error::{ParseError, Problem, Warning};
+use crate::maxes::Maxes;
 use crate::model::file::{Block, Exercise, File, Mark, Name, Session, Status};
 use crate::model::set::{Load, Set, Weight};
 use crate::model::timed::TimedGroup;
@@ -62,8 +62,7 @@ fn strip_comment(line: &str) -> &str {
 struct Parser {
     file: File,
     aliases: Aliases,
-    /// Main names of the exercises with a usable entry in `maxes`.
-    maxes: HashSet<Name>,
+    maxes: Maxes,
     line: usize,
     block: Option<Block>,
     session: Option<OpenSession>,
@@ -139,7 +138,7 @@ impl Parser {
             Ok(aliases) => self.aliases = aliases,
             Err(error) => self.error(error),
         }
-        self.maxes = read_maxes(&self.file.metadata, &self.aliases);
+        self.maxes = Maxes::read(&self.file.metadata, &self.aliases);
         yaml.len() + 2
     }
 
@@ -405,7 +404,12 @@ impl Parser {
             has_unknown_load
         };
 
-        if uses_percent(&exercise) && !self.maxes.contains(self.aliases.resolve(&exercise.name)) {
+        if uses_percent(&exercise)
+            && self
+                .maxes
+                .get(self.aliases.resolve(&exercise.name))
+                .is_none()
+        {
             self.file
                 .warnings
                 .push(Problem::new(line, Warning::UnknownMax));
@@ -494,24 +498,6 @@ fn read_bodyweight(text: &str) -> Result<Weight, ParseError> {
     weight
         .filter(|weight| scanner.is_empty() && weight.value > 0.0)
         .ok_or_else(|| bad_item("bodyweight is one weight with its unit, as in 78.5kg"))
-}
-
-/// Returns the main names of the exercises whose entry in `maxes` is an exact
-/// weight.
-fn read_maxes(metadata: &Map<String, Value>, aliases: &Aliases) -> HashSet<Name> {
-    let is_weight = |max: &Value| {
-        max.as_str().map(normalize).is_some_and(|text| {
-            let mut scanner = Scanner::new(&text);
-            matches!(scanner.exact_weight(), Ok(Some(_))) && scanner.is_empty()
-        })
-    };
-    let maxes = metadata.get("maxes").and_then(Value::as_object);
-    maxes
-        .into_iter()
-        .flatten()
-        .filter(|(_, max)| is_weight(max))
-        .map(|(name, _)| aliases.resolve(&Name::new(name.trim())).clone())
-        .collect()
 }
 
 /// The reserved words that start a line.

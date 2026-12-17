@@ -67,6 +67,12 @@ Work out the next loads from a program and a log:
 cargo run -- --next ../examples/upper-lower.workout ../examples/journal.workout
 ```
 
+Work out what you lifted in total, with your bodyweight and both hands included:
+
+```bash
+cargo run -- --loads ../examples/upper-lower.workout ../examples/journal.workout
+```
+
 Print the parsed file as JSON:
 
 ```bash
@@ -79,6 +85,7 @@ The format doesn't belong to one program. If you build a parser in another langu
 
 - [tests/canonical.yaml](tests/canonical.yaml): what a file means, and which mistakes to report
 - [tests/progression.yaml](tests/progression.yaml): what the next loads are
+- [tests/total-load.yaml](tests/total-load.yaml): what was lifted in total
 
 The [Rust crate](rust) is the reference. It isn't on crates.io yet.
 

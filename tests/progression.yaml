@@ -4,7 +4,7 @@
 # described in SPEC.md under Progression, or the code of an `error` when there is
 # no list. Each file has no errors by itself.
 
-version: 0.2
+version: 0.2.1
 
 tests:
   linear goes up after a success:

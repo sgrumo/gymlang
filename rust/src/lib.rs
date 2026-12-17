@@ -3,7 +3,8 @@
 //! The format is defined in `SPEC.md` at the root of the repository. [`parse`]
 //! never fails: it returns everything it could read, together with the errors
 //! and warnings it found. Serializing the returned [`File`] gives the data
-//! model of the specification. [`next_loads`] works out what to lift next.
+//! model of the specification. [`next_loads`] works out what to lift next, and
+//! [`total_loads`] what was lifted in total.
 //!
 //! # Examples
 //!
@@ -20,6 +21,7 @@
 
 mod aliases;
 mod error;
+mod maxes;
 mod model;
 mod next_load;
 mod parser;
@@ -27,6 +29,8 @@ mod progress;
 mod scanner;
 mod sets;
 mod timed;
+mod timeline;
+mod total_load;
 
 pub use error::{ParseError, Problem, Warning};
 pub use model::file::{Block, Exercise, File, Mark, Name, Session, Status};
@@ -35,5 +39,7 @@ pub use model::set::{
     Amount, Distance, DistanceUnit, Effort, Load, Seconds, Set, Tempo, Weight, WeightUnit,
 };
 pub use model::timed::{Format, Score, TimedGroup};
+pub use model::total_load::TotalLoads;
 pub use next_load::next_loads;
 pub use parser::parse;
+pub use total_load::total_loads;

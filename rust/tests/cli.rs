@@ -63,6 +63,26 @@ Upper, Dumbbell curl: up to 14kg each
 }
 
 #[test]
+fn total_loads_include_the_body_and_both_hands() {
+    let program = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../examples/upper-lower.workout"
+    );
+
+    let output = gymlang(&["--loads", program, EXAMPLE]).unwrap();
+
+    let expected = "\
+2026-12-07 Upper, Bench press: 70kg
+2026-12-07 Upper, Pull-up: 78.5kg
+2026-12-07 Upper, Dumbbell curl: 24kg
+2026-12-10 Lower, Squat: 100kg, 85kg, 80kg
+2026-12-10 Lower, Dips: 78.5kg
+";
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+}
+
+#[test]
 fn no_next_loads_from_a_faulty_file() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("faulty-log.workout");
     fs::write(
@@ -82,6 +102,7 @@ fn no_next_loads_from_a_faulty_file() {
 #[test]
 fn wrong_use_fails() {
     assert_eq!(gymlang(&["--next"]).unwrap().status.code(), Some(2));
+    assert_eq!(gymlang(&["--loads"]).unwrap().status.code(), Some(2));
     assert_eq!(gymlang(&[]).unwrap().status.code(), Some(2));
     assert_eq!(gymlang(&["--help"]).unwrap().status.code(), Some(2));
     assert_eq!(

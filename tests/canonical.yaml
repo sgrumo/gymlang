@@ -7,7 +7,7 @@
 #   warnings  same, for warnings
 # Lines are counted from 1.
 
-version: 0.2
+version: 0.2.1
 
 tests:
   empty file:
@@ -1001,3 +1001,14 @@ tests:
       - {line: 1, code: undated-result}
       - {line: 3, code: unknown-max}
       - {line: 4, code: undated-result}
+
+  different maxes for one exercise:
+    source: |
+      ---
+      aliases: {Bench press: [Bench]}
+      maxes: {Bench press: 100kg, Bench: 105kg, Squat: 140kg, squat: 140kg, Row: 80, row: 80kg}
+      ---
+      Bench: 5 80%
+      Squat: 5 80%
+      Row: 5 80%
+    warnings: [{line: 5, code: unknown-max}]

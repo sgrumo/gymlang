@@ -4,10 +4,11 @@ use std::collections::HashMap;
 
 use crate::aliases::Aliases;
 use crate::error::ParseError;
-use crate::model::file::{Exercise, File, Name, Session, Status};
+use crate::model::file::{Exercise, File, Name, Status};
 use crate::model::progress::{Change, NextLoad, Progress, Rule};
-use crate::model::set::{Amount, Load, Set, Weight};
+use crate::model::set::{Amount, Load, Set, Weight, WeightUnit, round};
 use crate::progress::check_fit;
+use crate::timeline::in_time_order;
 
 /// Works out the next load of every exercise that has a `progress:` rule and
 /// was done at least once.
@@ -51,7 +52,7 @@ fn histories<'a>(files: &'a [File], aliases: &'a Aliases) -> Vec<History<'a>> {
     // Where each history is in the list. The number tells apart an exercise
     // that appears more than once in a session.
     let mut positions = HashMap::new();
-    for session in in_time_order(files) {
+    for (_, session) in in_time_order(files) {
         let mut appearances = HashMap::new();
         for entry in session.exercises.iter().filter(|e| e.group.is_none()) {
             let name = aliases.resolve(&entry.name);
@@ -72,25 +73,6 @@ fn histories<'a>(files: &'a [File], aliases: &'a Aliases) -> Vec<History<'a>> {
         }
     }
     histories
-}
-
-/// Sorts sessions by date and time. One with no date takes those of the session
-/// above it in its file.
-fn in_time_order(files: &[File]) -> Vec<&Session> {
-    let mut sessions = Vec::new();
-    for file in files {
-        // `None` sorts before every date and every time.
-        let mut moment = (None, None);
-        for session in file.blocks.iter().flat_map(|block| &block.sessions) {
-            if session.date.is_some() {
-                moment = (session.date, session.time);
-            }
-            sessions.push((moment, session));
-        }
-    }
-    // This sort is stable: equal moments stay in file order.
-    sessions.sort_by_key(|(moment, _)| *moment);
-    sessions.into_iter().map(|(_, session)| session).collect()
 }
 
 fn next_load(history: &History<'_>) -> Option<NextLoad> {
@@ -226,9 +208,10 @@ fn total_kilograms(load: Load) -> Option<f64> {
     match load {
         Load::Weight { value, unit, each } => {
             let hands = if each { 2.0 } else { 1.0 };
-            Some(unit.to_kilograms(value.low()) * hands)
+            let value = value.low() * hands;
+            Some(Weight { value, unit }.value_in(WeightUnit::Kilogram))
         }
-        Load::Bodyweight(added) => Some(added.map_or(0.0, |w| w.unit.to_kilograms(w.value))),
+        Load::Bodyweight(added) => Some(added.map_or(0.0, |w| w.value_in(WeightUnit::Kilogram))),
         Load::Percent(_) => None,
     }
 }
@@ -264,12 +247,6 @@ fn increase(load: Load, by: Weight) -> Option<Load> {
         }
         Load::Percent(_) => None,
     }
-}
-
-/// Rounds to three decimals. Without it, 60.1 + 0.2 isn't quite 60.3, and 1.1 km
-/// is a little more than 1100 m.
-fn round(value: f64) -> f64 {
-    (value * 1000.0).round() / 1000.0
 }
 
 #[cfg(test)]
@@ -360,7 +337,7 @@ mod tests {
     fn percentages_do_not_grow() {
         let five = Weight {
             value: 5.0,
-            unit: crate::model::set::WeightUnit::Kilogram,
+            unit: WeightUnit::Kilogram,
         };
 
         assert_eq!(increase(Load::Percent(Amount::Exact(80.0)), five), None);

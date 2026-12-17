@@ -1,0 +1,148 @@
+# Shared tests for tools that work out the total load of each set.
+#
+# Each test has one or more `files`, given in this order, and the `total` list
+# described in SPEC.md under Total load, or the code of an `error` when there is
+# no list. Each file has no errors by itself.
+
+version: 0.2.1
+
+tests:
+  every kind of load:
+    files:
+      - |
+        ---
+        maxes: {Squat: 140kg}
+        ---
+        # [x] 2026-12-01 Upper
+        bodyweight: 78.5kg
+        Bench: 1x5 80kg, 1x5 175lb
+        Curl: 1x8 12kg each
+        Squat: 1x5 80%
+        Pull-up: 1x5 bw, 1x5 bw+10kg, 1x5 bw-20kg
+        Plank: 30s
+    total:
+      - {date: "2026-12-01", session: Upper, exercise: Bench, loads: [{value: 80, unit: kg}, {value: 175, unit: lb}]}
+      - {date: "2026-12-01", session: Upper, exercise: Curl, loads: [{value: 24, unit: kg}]}
+      - {date: "2026-12-01", session: Upper, exercise: Squat, loads: [{value: 112, unit: kg}]}
+      - {date: "2026-12-01", session: Upper, exercise: Pull-up, loads: [{value: 78.5, unit: kg}, {value: 88.5, unit: kg}, {value: 58.5, unit: kg}]}
+      - {date: "2026-12-01", session: Upper, exercise: Plank, loads: [null]}
+
+  only what was done:
+    files:
+      - |
+        # 2026-12-01
+        Bench: 2x5 80kg
+          warmup: 5 40kg
+          did: 5, 5 82.5kg, 5
+        Planned: 5 80kg
+        [-] Skipped: 5 80kg
+        [x] Optional: 1-2x5 60kg
+        * [x] AMRAP 5min
+        Swing: 15 16kg
+    total:
+      - {date: "2026-12-01", exercise: Bench, loads: [{value: 80, unit: kg}, {value: 82.5, unit: kg}, {value: 80, unit: kg}]}
+      - {date: "2026-12-01", exercise: Optional, loads: [{value: 60, unit: kg}]}
+
+  bodyweight holds until the next one:
+    files:
+      - |
+        # [x] 2026-12-01
+        Dips: 5 bw
+        # [x] 2026-12-02
+        Dips: 5 bw
+        bodyweight: 80kg
+        # [x] 2026-12-03
+        Dips: 5 bw
+        # [x] 2026-12-04
+        bodyweight: 79kg
+        Dips: 5 bw
+    total:
+      - {date: "2026-12-01", exercise: Dips, loads: [null]}
+      - {date: "2026-12-02", exercise: Dips, loads: [{value: 80, unit: kg}]}
+      - {date: "2026-12-03", exercise: Dips, loads: [{value: 80, unit: kg}]}
+      - {date: "2026-12-04", exercise: Dips, loads: [{value: 79, unit: kg}]}
+
+  bodyweight follows the dates across files:
+    files:
+      - |
+        # [x] 2026-12-03 Upper
+        Dips: 5 bw+5kg
+        # [x] 2026-12-01 Upper
+        Dips: 5 bw+5kg
+      - |
+        # 2026-12-02 Weigh-in
+        bodyweight: 80kg
+    total:
+      - {date: "2026-12-01", session: Upper, exercise: Dips, loads: [null]}
+      - {date: "2026-12-03", session: Upper, exercise: Dips, loads: [{value: 85, unit: kg}]}
+
+  units of bodyweight and added weight can differ:
+    files:
+      - |
+        # [x] 2026-12-01
+        bodyweight: 80kg
+        Dips: 1x5 bw+10lb
+        # [x] 2026-12-02
+        bodyweight: 176lb
+        Dips: 1x5 bw-10kg
+    total:
+      - {date: "2026-12-01", exercise: Dips, loads: [{value: 84.536, unit: kg}]}
+      - {date: "2026-12-02", exercise: Dips, loads: [{value: 153.954, unit: lb}]}
+
+  totals that stay unknown:
+    files:
+      - |
+        ---
+        maxes: {Row: 80kg}
+        ---
+        # 2026-11-30
+      - |
+        # [x] 2026-12-01
+        bodyweight: 80kg
+        Range: 5 60-70kg
+        Row: 5 80%
+        Assisted: 1x5 bw-80kg, 1x5 bw-81kg
+    total:
+      - {date: "2026-12-01", exercise: Range, loads: [null]}
+      - {date: "2026-12-01", exercise: Row, loads: [null]}
+      - {date: "2026-12-01", exercise: Assisted, loads: [{value: 0, unit: kg}, null]}
+
+  aliases use the main name and its one-rep max:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench]}
+        ---
+        # Upper
+      - |
+        ---
+        maxes: {bench press: 102.5kg}
+        ---
+        # [x] 2026-12-01 Upper
+        bench: 5 72.5%
+        row: 5 60kg
+    total:
+      - {date: "2026-12-01", session: Upper, exercise: Bench press, loads: [{value: 74.313, unit: kg}]}
+      - {date: "2026-12-01", session: Upper, exercise: row, loads: [{value: 60, unit: kg}]}
+
+  a session with no date:
+    files:
+      - |
+        [x] Dips: 5 bw+5kg
+        bodyweight: 80kg
+    total:
+      - {exercise: Dips, loads: [{value: 85, unit: kg}]}
+
+  files that contradict each other about an alias:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench]}
+        ---
+      - |
+        ---
+        aliases: {Bench pull: [Bench]}
+        ---
+        # [x] 2026-12-01
+        Squat: 5 100kg
+    error: bad-alias

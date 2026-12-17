@@ -5,6 +5,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use gymlang::{File, ParseError};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 fn root() -> PathBuf {
@@ -48,10 +50,16 @@ fn shared_tests() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
-#[test]
-fn shared_progression_tests() {
-    let text = fs::read_to_string(root().join("tests/progression.yaml")).unwrap();
-    let suite: Map<String, Value> = serde_saphyr::from_str(&text).unwrap();
+/// Runs a suite of tests with `files`, which expect a list under `key` or an
+/// `error`.
+fn run_list_suite<T: Serialize>(
+    suite: &str,
+    key: &str,
+    work_out: impl Fn(&[File]) -> Result<Vec<T>, ParseError>,
+) -> Vec<String> {
+    let path = root().join("tests").join(suite);
+    let suite: Map<String, Value> =
+        serde_saphyr::from_str(&fs::read_to_string(path).unwrap()).unwrap();
     let tests = suite["tests"].as_object().unwrap();
     let mut failures = Vec::new();
 
@@ -64,9 +72,9 @@ fn shared_progression_tests() {
         for file in &files {
             assert_eq!(file.errors(), [], "{name}");
         }
-        let want = test.get("error").unwrap_or_else(|| &test["next"]);
-        let got = match gymlang::next_loads(&files) {
-            Ok(next_loads) => serde_json::to_value(next_loads).unwrap(),
+        let want = test.get("error").unwrap_or_else(|| &test[key]);
+        let got = match work_out(&files) {
+            Ok(list) => serde_json::to_value(list).unwrap(),
             Err(error) => json!(error.code()),
         };
         if *want != got {
@@ -75,6 +83,20 @@ fn shared_progression_tests() {
     }
 
     assert_ne!(tests.len(), 0);
+    failures
+}
+
+#[test]
+fn shared_progression_tests() {
+    let failures = run_list_suite("progression.yaml", "next", gymlang::next_loads);
+
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
+fn shared_total_load_tests() {
+    let failures = run_list_suite("total-load.yaml", "total", gymlang::total_loads);
+
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 

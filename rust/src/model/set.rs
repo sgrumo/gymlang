@@ -361,6 +361,29 @@ impl Weight {
     pub const fn unit(&self) -> WeightUnit {
         self.unit
     }
+
+    /// Returns the number in another unit.
+    pub(crate) fn value_in(self, unit: WeightUnit) -> f64 {
+        const KILOGRAMS_PER_POUND: f64 = 0.453_592_37;
+        match (self.unit, unit) {
+            (WeightUnit::Kilogram, WeightUnit::Kilogram)
+            | (WeightUnit::Pound, WeightUnit::Pound) => self.value,
+            (WeightUnit::Pound, WeightUnit::Kilogram) => self.value * KILOGRAMS_PER_POUND,
+            (WeightUnit::Kilogram, WeightUnit::Pound) => self.value / KILOGRAMS_PER_POUND,
+        }
+    }
+}
+
+impl fmt::Display for Weight {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}{}", self.value, self.unit)
+    }
+}
+
+/// Rounds to three decimals. Without it, 60.1 + 0.2 isn't quite 60.3, and 1.1 km
+/// is a little more than 1100 m.
+pub(crate) fn round(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
 }
 
 /// A unit of weight.
@@ -372,16 +395,6 @@ pub enum WeightUnit {
     /// Pounds.
     #[serde(rename = "lb")]
     Pound,
-}
-
-impl WeightUnit {
-    /// Converts a number in this unit.
-    pub(crate) fn to_kilograms(self, value: f64) -> f64 {
-        match self {
-            Self::Kilogram => value,
-            Self::Pound => value * 0.453_592_37,
-        }
-    }
 }
 
 impl fmt::Display for WeightUnit {
