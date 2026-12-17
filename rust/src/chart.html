@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training trends</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --text: #191919;
+    --text-quiet: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.1);
+    --heaviest: #257de0;
+    --one-rep-max: #f47230;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b;
+      --surface: #191919;
+      --text: #efefef;
+      --text-quiet: #9c9c9c;
+      --grid: #303030;
+      --axis: #474747;
+      --border: rgba(255, 255, 255, 0.1);
+      --heaviest: #338ced;
+      --one-rep-max: #e76624;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto;
+    max-width: 1280px;
+    padding: 32px 16px;
+    background: var(--page);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+  h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+  p { margin: 4px 0 0; }
+  .quiet { color: var(--text-quiet); font-size: 13px; }
+  .ranges { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; border: 0; }
+  .ranges label {
+    padding: 6px 14px;
+    border: 1px solid var(--axis);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .ranges input { position: absolute; opacity: 0; pointer-events: none; }
+  .ranges label:has(:checked) { background: var(--text); border-color: var(--text); color: var(--page); }
+  .ranges label:has(:focus-visible), svg:focus-visible { outline: 2px solid var(--heaviest); outline-offset: 2px; }
+  main {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+    align-items: start;
+    gap: 16px;
+    margin: 20px 0;
+  }
+  article { padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  .figures { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 12px 0 8px; }
+  .figures > div { min-width: 0; }
+  dt { color: var(--text-quiet); font-size: 13px; }
+  dd { margin: 0; font-size: 20px; font-weight: 600; }
+  dd + dd { font-size: 13px; font-weight: 400; color: var(--text-quiet); }
+  .key {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: currentColor;
+  }
+  .heaviest { color: var(--heaviest); }
+  .one-rep-max { color: var(--one-rep-max); }
+  .plot { position: relative; height: 200px; }
+  svg { display: block; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; }
+  svg text { fill: var(--text-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .grid { stroke: var(--grid); }
+  .axis, .cursor { stroke: var(--axis); }
+  path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  circle { fill: currentColor; stroke: var(--surface); stroke-width: 2; }
+  .tooltip {
+    position: absolute;
+    bottom: 100%;
+    z-index: 1;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--axis);
+    border-radius: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  details { margin-top: 10px; font-size: 13px; }
+  summary { color: var(--text-quiet); cursor: pointer; }
+  .rows { max-height: 240px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 0; border-bottom: 1px solid var(--grid); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { color: var(--text-quiet); font-weight: 400; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Training trends</h1>
+  <p class="quiet" id="period"></p>
+  <fieldset class="ranges" id="ranges" aria-label="Period" hidden></fieldset>
+</header>
+<main id="charts"></main>
+<footer class="quiet">
+  <p>Weights are total loads, with your bodyweight and both hands included.</p>
+  <p>The one-rep max is an estimate from the best set of 1 to 12 reps that day (Epley formula). It doesn't use the effort, so an easy set gives a low estimate.</p>
+  <p id="left-out" hidden></p>
+  <p id="undated" hidden>Some sessions have no date, so they aren't shown.</p>
+</footer>
+<noscript>This page needs JavaScript to draw the charts.</noscript>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+"use strict";
+
+const DAY = 24 * 60 * 60 * 1000;
+const SERIES = [
+  { key: "heaviest", name: "Heaviest set", style: "heaviest", decimals: 2 },
+  { key: "one_rep_max", name: "Estimated one-rep max", style: "one-rep-max", decimals: 1 },
+];
+const RANGES = [
+  { name: "3 months", months: 3 },
+  { name: "1 year", months: 12 },
+  { name: "All", months: null },
+];
+const MARGIN = { top: 10, right: 10, bottom: 24, left: 40 };
+
+const data = JSON.parse(document.getElementById("data").textContent);
+const trends = data.trends.map(({ exercise, points }) => ({
+  exercise,
+  unit: points[0].heaviest.unit,
+  points: points.map((point) => ({
+    time: Date.parse(point.date),
+    heaviest: point.heaviest.value,
+    one_rep_max: point.one_rep_max?.value,
+  })),
+}));
+// The exercises done most often come first. This sort keeps the order of equal ones.
+trends.sort((a, b) => b.points.length - a.points.length);
+
+const formatDate = (time, options) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(time);
+const longDate = (time) => formatDate(time, { day: "numeric", month: "short", year: "numeric" });
+const formatNumber = (value, decimals) =>
+  new Intl.NumberFormat("en-GB", { maximumFractionDigits: decimals }).format(value);
+
+/** Names come from the user's files, so text is only ever added as text. */
+function element(tag, { text, ...attributes } = {}, ...children) {
+  return fill(document.createElement(tag), text, attributes, children);
+}
+
+function shape(tag, { text, ...attributes } = {}, ...children) {
+  return fill(document.createElementNS("http://www.w3.org/2000/svg", tag), text, attributes, children);
+}
+
+function fill(node, text, attributes, children) {
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  node.append(...children);
+  return node;
+}
+
+function monthsBefore(time, months) {
+  const date = new Date(time);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() - months);
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(day, lastDay));
+  return date.getTime();
+}
+
+/** Clean numbers around the values, never closer than a tenth of the highest one. */
+function weightTicks(values) {
+  let [low, high] = [Math.min(...values), Math.max(...values)];
+  const missing = Math.max(high * 0.1, 1) - (high - low);
+  if (missing > 0) {
+    low = Math.max(0, low - missing / 2);
+    high += missing / 2;
+  }
+  const rough = (high - low) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].find((size) => size * power >= rough) * power;
+  const first = Math.floor(low / step);
+  const last = Math.ceil(high / step);
+  return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);
+}
+
+/** Days or first days of months, with at least 46 pixels for each. */
+function dateTicks([start, end], width) {
+  const most = Math.max(2, Math.floor(width / 46));
+  const days = (end - start) / DAY;
+  const dayStep = [1, 2, 7, 14].find((step) => days / step + 1 <= most);
+  if (dayStep) {
+    const count = Math.floor(days / dayStep) + 1;
+    return Array.from({ length: count }, (_, index) => {
+      const time = start + index * dayStep * DAY;
+      return { time, label: formatDate(time, { day: "numeric", month: "short" }) };
+    });
+  }
+  const monthStep = [1, 2, 3, 6, 12, 24, 60, 120].find((step) => days / 30.4 / step + 1 <= most) ?? 240;
+  const ticks = [];
+  const date = new Date(start);
+  for (let month = date.getUTCFullYear() * 12 + date.getUTCMonth(); ; month += 1) {
+    const time = Date.UTC(Math.floor(month / 12), month % 12, 1);
+    if (time > end) return ticks;
+    if (time < start || month % monthStep !== 0) continue;
+    const january = month % 12 === 0;
+    ticks.push({ time, label: formatDate(time, january ? { year: "numeric" } : { month: "short" }) });
+  }
+}
+
+function figures(points, unit) {
+  const list = element("dl", { class: "figures" });
+  for (const { key, name, style, decimals } of SERIES) {
+    const known = points.filter((point) => point[key] !== undefined);
+    if (known.length === 0) continue;
+    const [first, last] = [known[0], known[known.length - 1]];
+    const label = element("dt", {}, element("span", { class: `key ${style}` }), name);
+    const figure = element("div", {}, label, element("dd", { text: `${formatNumber(last[key], decimals)} ${unit}` }));
+    if (known.length > 1) {
+      const change = last[key] - first[key];
+      const amount = formatNumber(Math.abs(change), decimals);
+      const sign = change > 0 ? "+" : "−";
+      const text = amount === "0" ? "No change" : `${sign}${amount} ${unit}`;
+      figure.append(element("dd", { text: `${text} since ${longDate(first.time)}` }));
+    }
+    list.append(figure);
+  }
+  return list;
+}
+
+function table(points, unit) {
+  const head = element("tr", {}, element("th", { text: "Date", scope: "col" }));
+  for (const { name } of SERIES) head.append(element("th", { text: `${name} (${unit})`, scope: "col" }));
+  const body = element("tbody");
+  for (const point of points.toReversed()) {
+    const row = element("tr", {}, element("td", { text: longDate(point.time) }));
+    for (const { key, decimals } of SERIES) {
+      const value = point[key];
+      row.append(element("td", { text: value === undefined ? "–" : formatNumber(value, decimals) }));
+    }
+    body.append(row);
+  }
+  const rows = element("div", { class: "rows" }, element("table", {}, element("thead", {}, head), body));
+  return element("details", {}, element("summary", { text: "Show as a table" }), rows);
+}
+
+function drawPlot(plot, { exercise, unit }, points, period) {
+  const { width, height } = plot.getBoundingClientRect();
+  const right = width - MARGIN.right;
+  const bottom = height - MARGIN.bottom;
+  const ticks = weightTicks(points.flatMap((point) => SERIES.map(({ key }) => point[key]).filter((v) => v !== undefined)));
+  const [low, high] = [ticks[0], ticks[ticks.length - 1]];
+  const x = (time) => MARGIN.left + ((time - period[0]) / (period[1] - period[0])) * (right - MARGIN.left);
+  const y = (value) => bottom - ((value - low) / (high - low)) * (bottom - MARGIN.top);
+
+  const svg = shape("svg", {
+    tabindex: "0",
+    role: "group",
+    "aria-label": `Chart of ${exercise}. Use the left and right arrow keys to read the days.`,
+  });
+  for (const tick of ticks) {
+    const line = { x1: MARGIN.left, x2: right, y1: y(tick), y2: y(tick), class: tick === low ? "axis" : "grid" };
+    const label = { x: MARGIN.left - 8, y: y(tick) + 4, "text-anchor": "end", text: formatNumber(tick, 2) };
+    svg.append(shape("line", line), shape("text", label));
+  }
+  for (const { time, label } of dateTicks(period, right - MARGIN.left)) {
+    svg.append(shape("text", { x: x(time), y: height - 4, "text-anchor": "middle", text: label }));
+  }
+  const cursor = shape("line", { class: "cursor", y1: MARGIN.top, y2: bottom, visibility: "hidden" });
+  svg.append(cursor);
+  for (const { key, style } of SERIES) {
+    const known = points.filter((point) => point[key] !== undefined);
+    if (known.length === 0) continue;
+    const line = known.map((point) => `${x(point.time)},${y(point[key])}`).join("L");
+    const series = shape("g", { class: style }, shape("path", { d: `M${line}` }));
+    // With many days the dots would hide the line, so only the last one stays.
+    const dots = known.length <= 30 ? known : known.slice(-1);
+    series.append(...dots.map((point) => shape("circle", { cx: x(point.time), cy: y(point[key]), r: 4 })));
+    svg.append(series);
+  }
+
+  const tooltip = element("div", { class: "tooltip", "aria-live": "polite", hidden: "" });
+  let selected = null;
+  const select = (index) => {
+    selected = index;
+    tooltip.hidden = index === null;
+    cursor.setAttribute("visibility", index === null ? "hidden" : "visible");
+    if (index === null) return;
+    const point = points[index];
+    const position = x(point.time);
+    cursor.setAttribute("x1", position);
+    cursor.setAttribute("x2", position);
+    const rows = SERIES.filter(({ key }) => point[key] !== undefined).map(({ key, name, style, decimals }) => {
+      const value = element("strong", { text: `${formatNumber(point[key], decimals)} ${unit}` });
+      return element("div", {}, element("span", { class: `key ${style}` }), value, ` ${name}`);
+    });
+    tooltip.replaceChildren(element("div", { class: "quiet", text: longDate(point.time) }), ...rows);
+    const onTheLeft = position - tooltip.offsetWidth - 12;
+    const start = position + 12 + tooltip.offsetWidth > width ? Math.max(0, onTheLeft) : position + 12;
+    tooltip.style.left = `${start}px`;
+  };
+  const selectNearest = (event) => {
+    const pointer = event.clientX - svg.getBoundingClientRect().left;
+    const distances = points.map((point) => Math.abs(x(point.time) - pointer));
+    select(distances.indexOf(Math.min(...distances)));
+  };
+  svg.addEventListener("pointermove", selectNearest);
+  svg.addEventListener("pointerdown", selectNearest);
+  svg.addEventListener("pointerleave", () => select(null));
+  svg.addEventListener("focus", () => select(selected ?? points.length - 1));
+  svg.addEventListener("blur", () => select(null));
+  svg.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    select(Math.min(points.length - 1, Math.max(0, (selected ?? points.length) + step)));
+  });
+  plot.replaceChildren(svg, tooltip);
+}
+
+const redraws = new WeakMap();
+const observer = new ResizeObserver((entries) => {
+  for (const { target } of entries) redraws.get(target)?.();
+});
+
+function card(trend, period) {
+  const points = trend.points.filter(({ time }) => time >= period[0] && time <= period[1]);
+  const article = element("article", {}, element("h2", { text: trend.exercise }));
+  if (points.length === 0) {
+    article.append(element("p", { class: "quiet", text: "Not done in this period." }));
+    return article;
+  }
+  const days = points.length === 1 ? "1 day" : `${points.length} days`;
+  const last = longDate(points[points.length - 1].time);
+  const plot = element("div", { class: "plot" });
+  redraws.set(plot, () => drawPlot(plot, trend, points, period));
+  observer.observe(plot);
+  article.append(
+    element("p", { class: "quiet", text: `${days}, last on ${last}` }),
+    figures(points, trend.unit),
+    plot,
+    table(points, trend.unit),
+  );
+  return article;
+}
+
+function show(start, end) {
+  observer.disconnect();
+  // A single day still needs some width to stand in.
+  const period = start === end ? [start - DAY, end + DAY] : [start, end];
+  document.getElementById("period").textContent =
+    start === end ? longDate(start) : `${longDate(start)} to ${longDate(end)}`;
+  document.getElementById("charts").replaceChildren(...trends.map((trend) => card(trend, period)));
+}
+
+function addRanges(first, last) {
+  const useful = RANGES.filter(({ months }) => months === null || monthsBefore(last, months) > first);
+  if (useful.length < 2) return;
+  const ranges = document.getElementById("ranges");
+  ranges.hidden = false;
+  for (const { name, months } of useful) {
+    const input = element("input", { type: "radio", name: "range" });
+    input.checked = months === null;
+    input.addEventListener("change", () => show(months === null ? first : monthsBefore(last, months), last));
+    ranges.append(element("label", {}, input, name));
+  }
+}
+
+if (trends.length === 0) {
+  document.getElementById("period").textContent =
+    "Nothing to show yet. A chart needs a session with a date, and a set that was done with a known weight.";
+} else {
+  const times = trends.flatMap(({ points }) => points.map(({ time }) => time));
+  // Spreading a very long list into Math.min would overflow the stack.
+  const first = times.reduce((a, b) => Math.min(a, b));
+  const last = times.reduce((a, b) => Math.max(a, b));
+  addRanges(first, last);
+  show(first, last);
+}
+if (data.left_out.length > 0) {
+  const leftOut = document.getElementById("left-out");
+  leftOut.hidden = false;
+  leftOut.textContent = `Without a chart, because no set has both a date and a known weight: ${data.left_out.join(", ")}.`;
+}
+document.getElementById("undated").hidden = !data.undated;
+</script>
+</body>
+</html>

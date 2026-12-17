@@ -5,6 +5,7 @@ pub(crate) mod progress;
 pub(crate) mod set;
 pub(crate) mod timed;
 pub(crate) mod total_load;
+pub(crate) mod trend;
 
 /// For `skip_serializing_if`, which passes the field by reference.
 #[expect(

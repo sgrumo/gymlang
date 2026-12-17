@@ -73,6 +73,12 @@ Work out what you lifted in total, with your bodyweight and both hands included:
 cargo run -- --loads ../examples/upper-lower.workout ../examples/journal.workout
 ```
 
+See how each exercise changes over time. This writes a web page that you can open in a browser. It works offline, and your data stays on your computer:
+
+```bash
+cargo run -- --chart ../examples/journal.workout > trends.html
+```
+
 Print the parsed file as JSON:
 
 ```bash
@@ -86,6 +92,7 @@ The format doesn't belong to one program. If you build a parser in another langu
 - [tests/canonical.yaml](tests/canonical.yaml): what a file means, and which mistakes to report
 - [tests/progression.yaml](tests/progression.yaml): what the next loads are
 - [tests/total-load.yaml](tests/total-load.yaml): what was lifted in total
+- [tests/trends.yaml](tests/trends.yaml): how the loads change over time
 
 The [Rust crate](rust) is the reference. It isn't on crates.io yet.
 

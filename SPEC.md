@@ -1,6 +1,6 @@
 # gymlang specification
 
-Version 0.2.1, draft. "gymlang" is a working title.
+Version 0.2.2, draft. "gymlang" is a working title.
 
 gymlang is a plain-text format for training. One file can hold a plan, a log, or both: you write what you intend to do, and record what you did right under it.
 
@@ -379,6 +379,27 @@ Tools that work out total loads produce a list with one entry for each exercise 
 
 As with next loads, files with errors should be fixed first, and files that contradict each other about an alias give only the error `bad-alias`.
 
+## Trends
+
+A trend shows how the loads of one exercise change over time. It has a point for each day, worked out from the [total loads](#total-load) of the sets done that day:
+
+- **The heaviest set**: the highest total load.
+- **The estimated one-rep max**: the highest estimate from a set of 1 to 12 reps. One rep is the max itself. With more, it is the total load × (1 + reps ÷ 30), known as the Epley formula. So 6 reps at 95 kg give 114 kg.
+
+A few details:
+
+- Sets with an unknown total are left out, and so are sets with 0 reps, because the lift failed. Sessions without a date are left out too.
+- Ranges and open ends, such as `8-12` and `5+`, give no estimate. With a number for each side, the higher one counts.
+- The effort isn't used, so an easy set gives a low estimate.
+- All points of an exercise are in the unit of its latest set. They are converted from the total load and rounded to three decimals.
+
+Tools that work out trends produce a list with one entry for each exercise that has a point, in the order in which the exercises first got one. Each entry has:
+
+- `exercise`, its name as first written, or its main name if it has aliases.
+- `points`, in the order of their dates. Each has a `date`, the `heaviest` set as `{value, unit}`, and the estimate as `one_rep_max`, if there is one.
+
+Files with errors and files that contradict each other are treated as for total loads.
+
 ## Notes and comments
 
 `>` is a note. It belongs to the nearest exercise, timed group, session or block above it, or to the file if there is none. Consecutive notes stay separate lines. To comment on a whole session, put the note right under the session line, before the first exercise.
@@ -544,6 +565,10 @@ These are left out of 0.2 on purpose.
 2. **Rep schemes and scaling in timed groups**, such as 21-15-9, alternating minutes in an EMOM, or a lighter version of a named workout. WODCraft covers more of CrossFit.
 
 ## Changes
+
+### 0.2.2
+
+- No new syntax. The spec now says how to work out [trends](#trends).
 
 ### 0.2.1
 

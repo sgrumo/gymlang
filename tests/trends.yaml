@@ -1,0 +1,164 @@
+# Shared tests for tools that show how the loads of an exercise change over time.
+#
+# Each test has one or more `files`, given in this order, and the `trends` list
+# described in SPEC.md under Trends, or the code of an `error` when there is no
+# list. Each file has no errors by itself.
+
+version: 0.2.2
+
+tests:
+  heaviest set and best estimate can be different sets:
+    files:
+      - |
+        # 2026-12-01
+        Squat: 1x1 100kg, 2x6 95kg
+          did: 1, 6, 5
+        # 2026-12-08
+        Squat: 3x5 100kg
+          did: 5, 5, 4
+    trends:
+      - exercise: Squat
+        points:
+          - {date: "2026-12-01", heaviest: {value: 100, unit: kg}, one_rep_max: {value: 114, unit: kg}}
+          - {date: "2026-12-08", heaviest: {value: 100, unit: kg}, one_rep_max: {value: 116.667, unit: kg}}
+
+  one rep is the max itself:
+    files:
+      - |
+        # [x] 2026-12-01
+        Deadlift: 1 180kg
+    trends:
+      - exercise: Deadlift
+        points:
+          - {date: "2026-12-01", heaviest: {value: 180, unit: kg}, one_rep_max: {value: 180, unit: kg}}
+
+  no estimate above 12 reps or without exact reps:
+    files:
+      - |
+        # [x] 2026-12-01
+        A: 12 30kg
+        B: 13 30kg
+        C: 8-12 30kg
+        D: 5+ 30kg
+        E: 30s 30kg
+    trends:
+      - exercise: A
+        points: [{date: "2026-12-01", heaviest: {value: 30, unit: kg}, one_rep_max: {value: 42, unit: kg}}]
+      - exercise: B
+        points: [{date: "2026-12-01", heaviest: {value: 30, unit: kg}}]
+      - exercise: C
+        points: [{date: "2026-12-01", heaviest: {value: 30, unit: kg}}]
+      - exercise: D
+        points: [{date: "2026-12-01", heaviest: {value: 30, unit: kg}}]
+      - exercise: E
+        points: [{date: "2026-12-01", heaviest: {value: 30, unit: kg}}]
+
+  a failed lift does not count:
+    files:
+      - |
+        # 2026-12-01
+        Squat: 2x1 100kg
+          did: 1, 0 105kg
+        Bench: 1 80kg
+          did: 0
+    trends:
+      - exercise: Squat
+        points: [{date: "2026-12-01", heaviest: {value: 100, unit: kg}, one_rep_max: {value: 100, unit: kg}}]
+
+  the better side counts:
+    files:
+      - |
+        # [x] 2026-12-01
+        Split squat: 6/9 40kg
+        Lunge: 9/side 20kg each
+    trends:
+      - exercise: Split squat
+        points: [{date: "2026-12-01", heaviest: {value: 40, unit: kg}, one_rep_max: {value: 52, unit: kg}}]
+      - exercise: Lunge
+        points: [{date: "2026-12-01", heaviest: {value: 40, unit: kg}, one_rep_max: {value: 52, unit: kg}}]
+
+  one point a day, in the order of the dates:
+    files:
+      - |
+        # [x] 2026-12-03 Evening
+        Squat: 3 110kg
+        # [x] 2026-12-01
+        Squat: 3 100kg
+      - |
+        # [x] 2026-12-03 08:00 Morning
+        Row: 3 50kg
+        squat: 6 105kg
+    trends:
+      - exercise: Squat
+        points:
+          - {date: "2026-12-01", heaviest: {value: 100, unit: kg}, one_rep_max: {value: 110, unit: kg}}
+          - {date: "2026-12-03", heaviest: {value: 110, unit: kg}, one_rep_max: {value: 126, unit: kg}}
+      - exercise: Row
+        points: [{date: "2026-12-03", heaviest: {value: 50, unit: kg}, one_rep_max: {value: 55, unit: kg}}]
+
+  everything in the latest unit:
+    files:
+      - |
+        # [x] 2026-12-01
+        Bench: 1 80kg
+        # [x] 2026-12-02
+        Bench: 1 180lb
+    trends:
+      - exercise: Bench
+        points:
+          - {date: "2026-12-01", heaviest: {value: 176.37, unit: lb}, one_rep_max: {value: 176.37, unit: lb}}
+          - {date: "2026-12-02", heaviest: {value: 180, unit: lb}, one_rep_max: {value: 180, unit: lb}}
+
+  days without a date or a known total are left out:
+    files:
+      - |
+        # [x] Testing
+        Dips: 6 bw+5kg
+        # [x] 2026-12-01
+        Dips: 6 bw+5kg
+        Plank: 60s
+        # [x] 2026-12-02
+        bodyweight: 80kg
+        Dips: 6 bw+5kg
+        # [x] Later
+        Dips: 6 bw+10kg
+    trends:
+      - exercise: Dips
+        points: [{date: "2026-12-02", heaviest: {value: 85, unit: kg}, one_rep_max: {value: 102, unit: kg}}]
+
+  aliases share one trend:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench]}
+        ---
+        # [x] 2026-12-01
+        Bench: 3 80kg
+        # [x] 2026-12-02
+        bench press: 3 90kg
+    trends:
+      - exercise: Bench press
+        points:
+          - {date: "2026-12-01", heaviest: {value: 80, unit: kg}, one_rep_max: {value: 88, unit: kg}}
+          - {date: "2026-12-02", heaviest: {value: 90, unit: kg}, one_rep_max: {value: 99, unit: kg}}
+
+  nothing was done:
+    files:
+      - |
+        # 2026-12-01
+        Squat: 5 100kg
+    trends: []
+
+  files that contradict each other about an alias:
+    files:
+      - |
+        ---
+        aliases: {Bench press: [Bench]}
+        ---
+      - |
+        ---
+        aliases: {Bench pull: [Bench]}
+        ---
+        # [x] 2026-12-01
+        Squat: 5 100kg
+    error: bad-alias

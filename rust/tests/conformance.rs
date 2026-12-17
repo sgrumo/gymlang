@@ -101,6 +101,13 @@ fn shared_total_load_tests() {
 }
 
 #[test]
+fn shared_trend_tests() {
+    let failures = run_list_suite("trends.yaml", "trends", gymlang::trends);
+
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[test]
 fn examples_have_no_problems() {
     let examples: Vec<_> = fs::read_dir(root().join("examples")).unwrap().collect();
 

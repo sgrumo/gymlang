@@ -1,5 +1,7 @@
 //! Command-line checker for gymlang files.
 
+mod chart;
+
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -7,12 +9,16 @@ use std::process::ExitCode;
 
 use gymlang::{Change, File, NextLoad, ParseError, TotalLoads};
 
+use chart::Chart;
+
 const USAGE: &str = "\
 usage: gymlang FILE...        report errors and warnings
        gymlang --json FILE    print the parsed file as JSON
        gymlang --next FILE... print the next load of each exercise
        gymlang --loads FILE...
-                              print the total load of each set that was done";
+                              print the total load of each set that was done
+       gymlang --chart FILE... > PAGE.html
+                              write a web page with a chart for each exercise";
 
 /// Exit code for a file with errors.
 const INVALID: u8 = 1;
@@ -37,6 +43,7 @@ fn run(args: &[String]) -> io::Result<ExitCode> {
         [flag, paths @ ..] if flag == "--loads" && !paths.is_empty() => {
             print_list(paths, gymlang::total_loads, describe_total)
         }
+        [flag, paths @ ..] if flag == "--chart" && !paths.is_empty() => print_chart(paths),
         [first, ..] if !first.starts_with("--") => check(args),
         _ => {
             writeln!(io::stderr(), "{USAGE}")?;
@@ -53,34 +60,54 @@ fn print_json(path: &str) -> io::Result<ExitCode> {
     Ok(exit_code(!file.errors().is_empty()))
 }
 
-/// Prints what `work_out` finds in the files, a line each. Prints only the errors
-/// if there are any: a misread line could lead to a wrong load.
+/// Prints what `work_out` finds in the files, a line each, or only the errors.
 fn print_list<T>(
     paths: &[String],
     work_out: impl Fn(&[File]) -> Result<Vec<T>, ParseError>,
     describe: impl Fn(&T) -> String,
 ) -> io::Result<ExitCode> {
+    let mut stdout = io::stdout().lock();
+    let Some(list) = read_together(paths, &mut stdout, work_out)? else {
+        return Ok(exit_code(true));
+    };
+    for item in &list {
+        writeln!(stdout, "{}", describe(item))?;
+    }
+    Ok(exit_code(false))
+}
+
+/// Prints the page with the charts. Errors go to stderr, because stdout is meant
+/// to be saved as the page.
+fn print_chart(paths: &[String]) -> io::Result<ExitCode> {
+    let Some(chart) = read_together(paths, &mut io::stderr().lock(), Chart::new)? else {
+        return Ok(exit_code(true));
+    };
+    chart.write(&mut io::stdout().lock())?;
+    Ok(exit_code(false))
+}
+
+/// Returns what `work_out` makes of all the files. If there are errors it writes
+/// those and returns `None`: a misread line could lead to a wrong load.
+fn read_together<T>(
+    paths: &[String],
+    errors: &mut impl Write,
+    work_out: impl Fn(&[File]) -> Result<T, ParseError>,
+) -> io::Result<Option<T>> {
     let files: Vec<_> = paths
         .iter()
         .map(|path| read(path))
         .collect::<Result<_, _>>()?;
-    let mut stdout = io::stdout().lock();
     for (path, file) in paths.iter().zip(&files) {
-        print_errors(&mut stdout, path, file)?;
+        print_errors(errors, path, file)?;
     }
     if files.iter().any(|file| !file.errors().is_empty()) {
-        return Ok(exit_code(true));
+        return Ok(None);
     }
     match work_out(&files) {
-        Ok(list) => {
-            for item in &list {
-                writeln!(stdout, "{}", describe(item))?;
-            }
-            Ok(exit_code(false))
-        }
+        Ok(result) => Ok(Some(result)),
         Err(error) => {
-            writeln!(stdout, "error: these files don't fit together: {error}")?;
-            Ok(exit_code(true))
+            writeln!(errors, "error: these files don't fit together: {error}")?;
+            Ok(None)
         }
     }
 }

@@ -51,7 +51,8 @@ crates, vendored code, async and mail.
 - Every new function and type gets unit tests in a `#[cfg(test)] mod tests` block next to it.
 - Follow Arrange, Act, Assert.
 - Behaviour that every implementation must share is tested in `../tests/canonical.yaml` (parsing),
-  `../tests/progression.yaml` (next loads) and `../tests/total-load.yaml` (total loads).
+  `../tests/progression.yaml` (next loads), `../tests/total-load.yaml` (total loads) and
+  `../tests/trends.yaml` (trends).
 
 ## Lints
 

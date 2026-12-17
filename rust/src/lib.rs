@@ -3,8 +3,9 @@
 //! The format is defined in `SPEC.md` at the root of the repository. [`parse`]
 //! never fails: it returns everything it could read, together with the errors
 //! and warnings it found. Serializing the returned [`File`] gives the data
-//! model of the specification. [`next_loads`] works out what to lift next, and
-//! [`total_loads`] what was lifted in total.
+//! model of the specification. [`next_loads`] works out what to lift next,
+//! [`total_loads`] what was lifted in total, and [`trends`] how that changes over
+//! time.
 //!
 //! # Examples
 //!
@@ -31,6 +32,7 @@ mod sets;
 mod timed;
 mod timeline;
 mod total_load;
+mod trend;
 
 pub use error::{ParseError, Problem, Warning};
 pub use model::file::{Block, Exercise, File, Mark, Name, Session, Status};
@@ -40,6 +42,8 @@ pub use model::set::{
 };
 pub use model::timed::{Format, Score, TimedGroup};
 pub use model::total_load::TotalLoads;
+pub use model::trend::{Trend, TrendPoint};
 pub use next_load::next_loads;
 pub use parser::parse;
 pub use total_load::total_loads;
+pub use trend::trends;

@@ -4,7 +4,7 @@ use crate::aliases::Aliases;
 use crate::error::ParseError;
 use crate::maxes::Maxes;
 use crate::model::file::File;
-use crate::model::set::{Amount, Load, Weight, round};
+use crate::model::set::{Amount, Load, Set, Weight, round};
 use crate::model::total_load::TotalLoads;
 use crate::timeline::in_time_order;
 
@@ -30,6 +30,12 @@ use crate::timeline::in_time_order;
 /// # Ok::<(), gymlang::ParseError>(())
 /// ```
 pub fn total_loads(files: &[File]) -> Result<Vec<TotalLoads>, ParseError> {
+    let done = sets_with_totals(files)?;
+    Ok(done.into_iter().map(|(_, totals)| totals).collect())
+}
+
+/// Returns the sets of every result, each list with its totals in the same order.
+pub(crate) fn sets_with_totals(files: &[File]) -> Result<Vec<(&[Set], TotalLoads)>, ParseError> {
     let aliases = Aliases::read(files.iter().map(|file| &file.metadata))?;
     let maxes: Vec<_> = files
         .iter()
@@ -44,12 +50,13 @@ pub fn total_loads(files: &[File]) -> Result<Vec<TotalLoads>, ParseError> {
             let name = aliases.resolve(&exercise.name);
             let max = maxes.get(position).and_then(|maxes| maxes.get(name));
             let total = |load| total_load(load, bodyweight, max);
-            TotalLoads {
+            let totals = TotalLoads {
                 date: session.date,
                 session: session.name.clone(),
                 exercise: name.clone(),
                 loads: exercise.result.iter().map(|set| total(set.load?)).collect(),
-            }
+            };
+            (exercise.result.as_slice(), totals)
         }));
     }
     Ok(totals)

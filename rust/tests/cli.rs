@@ -83,6 +83,29 @@ fn total_loads_include_the_body_and_both_hands() {
 }
 
 #[test]
+fn the_chart_is_a_page_with_the_trends() {
+    let output = gymlang(&["--chart", EXAMPLE]).unwrap();
+
+    let page = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(page.starts_with("<!DOCTYPE html>"), "{page}");
+    assert!(page.contains(r#""exercise":"Squat""#), "{page}");
+}
+
+#[test]
+fn chart_errors_stay_out_of_the_page() {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("faulty-chart.workout");
+    fs::write(&path, "# [x] 2026-12-01\nSquat: 5 80\n").unwrap();
+
+    let output = gymlang(&["--chart", path.to_str().unwrap()]).unwrap();
+
+    let errors = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert!(errors.contains(":2: error:"), "{errors}");
+}
+
+#[test]
 fn no_next_loads_from_a_faulty_file() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("faulty-log.workout");
     fs::write(
@@ -103,6 +126,7 @@ fn no_next_loads_from_a_faulty_file() {
 fn wrong_use_fails() {
     assert_eq!(gymlang(&["--next"]).unwrap().status.code(), Some(2));
     assert_eq!(gymlang(&["--loads"]).unwrap().status.code(), Some(2));
+    assert_eq!(gymlang(&["--chart"]).unwrap().status.code(), Some(2));
     assert_eq!(gymlang(&[]).unwrap().status.code(), Some(2));
     assert_eq!(gymlang(&["--help"]).unwrap().status.code(), Some(2));
     assert_eq!(
