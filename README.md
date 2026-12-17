@@ -20,6 +20,8 @@ Upper, Bench press: up to 72.5kg
 Upper, Pull-up: stay at bw
 ```
 
+It can also [draw a chart](#see-your-progress) of how each exercise changes over time.
+
 > **Status:** version 0.2, a draft. The format can still change.
 
 ## Why plain text
@@ -53,43 +55,47 @@ Upper, Pull-up: stay at bw
 
 ## Try it
 
-The command-line tool needs [Rust](https://rustup.rs) 1.99 or later. From the `rust` folder:
+You need [Rust](https://rustup.rs) 1.99 or later, and [Task](https://taskfile.dev) for these short commands. They work from any folder in the repository:
 
-Check a file for mistakes. It prints nothing if there are none:
+| Command | What it does |
+|---|---|
+| `task check -- FILE...` | finds mistakes; prints nothing if there are none |
+| `task next -- FILE...` | works out the next loads, from a program and a log |
+| `task loads -- FILE...` | works out what you lifted in total, with your bodyweight and both hands included |
+| `task chart -- FILE...` | writes `trends.html`, a page with a chart for each exercise |
+| `task json -- FILE` | prints the parsed file as JSON |
+
+For example:
 
 ```bash
-cargo run -- ../examples/journal.workout
+task next -- examples/upper-lower.workout examples/journal.workout
 ```
 
-Work out the next loads from a program and a log:
+Without Task, run the tool with Cargo from the `rust` folder. The options are `--next`, `--loads`, `--chart` and `--json`, and with no option it checks the files:
 
 ```bash
 cargo run -- --next ../examples/upper-lower.workout ../examples/journal.workout
 ```
 
-Work out what you lifted in total, with your bodyweight and both hands included:
-
-```bash
-cargo run -- --loads ../examples/upper-lower.workout ../examples/journal.workout
-```
-
-See how each exercise changes over time. This writes a web page that you can open in a browser. It works offline, and your data stays on your computer:
+`--chart` prints the page, so save it to a file:
 
 ```bash
 cargo run -- --chart ../examples/journal.workout > trends.html
 ```
 
-Print the parsed file as JSON:
-
-```bash
-cargo run -- --json ../examples/journal.workout
-```
-
-There are shorter commands if you have [Task](https://taskfile.dev). They work from any folder in the repository, and `task` lists them all:
+## See your progress
 
 ```bash
 task chart -- examples/journal.workout
 ```
+
+Open `trends.html` in a browser. For each exercise it shows the heaviest set and the estimated one-rep max of every day you did it. Give it all your logs at once to see the whole history.
+
+- **It's private.** The page works offline, and your data stays on your computer.
+- **It needs dates and weights.** Sessions without a date aren't shown, and exercises without a known weight, such as planks and runs, are only listed by name. For `bw`, write down your `bodyweight:` at least once.
+- **The one-rep max is an estimate**, from sets of 1 to 12 reps. It doesn't look at the effort, so an easy week shows up as a dip.
+
+The [spec](SPEC.md#trends) has the exact rules.
 
 ## Write your own parser
 
@@ -100,7 +106,7 @@ The format doesn't belong to one program. If you build a parser in another langu
 - [tests/total-load.yaml](tests/total-load.yaml): what was lifted in total
 - [tests/trends.yaml](tests/trends.yaml): how the loads change over time
 
-The [Rust crate](rust) is the reference. It isn't on crates.io yet.
+The [Rust crate](rust) is the reference. It isn't on crates.io yet. To work on it, `task ci` runs the same checks as GitHub, and `task` lists every command.
 
 ## Not covered yet
 
