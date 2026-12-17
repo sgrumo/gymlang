@@ -1,0 +1,65 @@
+# Shortcuts for https://taskfile.dev. Run `task` to list them.
+version: "3"
+
+vars:
+  GYMLANG: cargo run --quiet --manifest-path "{{.ROOT_DIR}}/rust/Cargo.toml" --
+
+tasks:
+  default:
+    desc: List the tasks
+    cmd: task --list
+    silent: true
+
+  check:
+    desc: "Report errors and warnings: task check -- log.workout"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmd: "{{.GYMLANG}} {{.CLI_ARGS}}"
+    silent: true
+
+  next:
+    desc: "Print the next load of each exercise: task next -- plan.workout log.workout"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmd: "{{.GYMLANG}} --next {{.CLI_ARGS}}"
+    silent: true
+
+  loads:
+    desc: "Print the total load of each set: task loads -- log.workout"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmd: "{{.GYMLANG}} --loads {{.CLI_ARGS}}"
+    silent: true
+
+  chart:
+    desc: "Write trends.html with a chart for each exercise: task chart -- log.workout"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmds:
+      # Written in a second step, so that an error leaves an earlier page as it was.
+      - page=$({{.GYMLANG}} --chart {{.CLI_ARGS}}) && printf '%s\n' "$page" > trends.html
+      - echo "Wrote trends.html"
+    silent: true
+
+  json:
+    desc: "Print a file as JSON: task json -- log.workout"
+    dir: "{{.USER_WORKING_DIR}}"
+    cmd: "{{.GYMLANG}} --json {{.CLI_ARGS}}"
+    silent: true
+
+  format:
+    desc: Format the Rust code
+    dir: rust
+    cmd: cargo fmt
+
+  test:
+    desc: Run the tests
+    dir: rust
+    cmd: cargo test --locked
+
+  ci:
+    desc: Run every check that GitHub runs
+    dir: rust
+    env:
+      RUSTDOCFLAGS: -D warnings
+    cmds:
+      - cargo fmt --check
+      - cargo clippy --locked --all-targets -- -D warnings
+      - cargo test --locked
+      - cargo doc --locked --no-deps

@@ -85,6 +85,12 @@ Print the parsed file as JSON:
 cargo run -- --json ../examples/journal.workout
 ```
 
+There are shorter commands if you have [Task](https://taskfile.dev). They work from any folder in the repository, and `task` lists them all:
+
+```bash
+task chart -- examples/journal.workout
+```
+
 ## Write your own parser
 
 The format doesn't belong to one program. If you build a parser in another language, the shared tests show whether it agrees with the others:

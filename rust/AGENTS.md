@@ -61,7 +61,7 @@ When an exception is truly needed, use `#[expect(lint, reason = "...")]` on the 
 
 ## Before handing back
 
-All of these must pass:
+All of these must pass. `task ci` runs them, with the same options as GitHub:
 
 ```
 cargo fmt --check
