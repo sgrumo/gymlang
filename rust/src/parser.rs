@@ -500,9 +500,10 @@ fn read_bodyweight(text: &str) -> Result<Weight, ParseError> {
 /// weight.
 fn read_maxes(metadata: &Map<String, Value>, aliases: &Aliases) -> HashSet<Name> {
     let is_weight = |max: &Value| {
-        let text = max.as_str().map(normalize).unwrap_or_default();
-        let mut scanner = Scanner::new(&text);
-        matches!(scanner.exact_weight(), Ok(Some(_))) && scanner.is_empty()
+        max.as_str().map(normalize).is_some_and(|text| {
+            let mut scanner = Scanner::new(&text);
+            matches!(scanner.exact_weight(), Ok(Some(_))) && scanner.is_empty()
+        })
     };
     let maxes = metadata.get("maxes").and_then(Value::as_object);
     maxes
