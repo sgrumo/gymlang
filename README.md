@@ -105,7 +105,9 @@ There is a small app for the gym at **[sgrumo.github.io/gymlang](https://sgrumo.
 - **Log** and **Program** are the two files themselves, with mistakes explained as you type.
 - **Trends** shows the charts.
 
-Your files stay in the browser of that device. Nothing is sent anywhere, so nothing is backed up either: use *Save a copy* now and then, and *Open* to put a file back or to bring in one you already have.
+Your files stay in the browser of that device. The app sends nothing anywhere, so nothing is backed up either: use *Save a copy* now and then, and *Open* to put a file back or to bring in one you already have.
+
+You can dictate what you did with the microphone of your phone's keyboard, in English or Italian. Say *five, five and four at eighty kilos* or *tre serie da otto a sessanta chili*, and the app offers it in gymlang: `5, 5, 4, 80kg` or `3x8 60kg`. Tap it if it's right. If any word isn't clear, the app says so instead of guessing.
 
 Percentages are written into the log as weights, rounded to 0.5 kg or 1 lb, if the program has your one-rep max.
 
