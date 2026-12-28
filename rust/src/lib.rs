@@ -5,7 +5,7 @@
 //! and warnings it found. Serializing the returned [`File`] gives the data
 //! model of the specification. [`next_loads`] works out what to lift next,
 //! [`total_loads`] what was lifted in total, and [`trends`] how that changes over
-//! time.
+//! time. [`Chart`] draws the trends on a web page.
 //!
 //! # Examples
 //!
@@ -21,6 +21,7 @@
 //! ```
 
 mod aliases;
+mod chart;
 mod error;
 mod maxes;
 mod model;
@@ -34,6 +35,7 @@ mod timeline;
 mod total_load;
 mod trend;
 
+pub use chart::Chart;
 pub use error::{ParseError, Problem, Warning};
 pub use model::file::{Block, Exercise, File, Mark, Name, Session, Status};
 pub use model::progress::{Change, Deload, NextLoad, Progress, Rule};

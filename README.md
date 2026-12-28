@@ -97,6 +97,26 @@ Open `trends.html` in a browser. For each exercise it shows the heaviest set and
 
 The [spec](SPEC.md#trends) has the exact rules.
 
+## On your phone
+
+There is a small app for the gym at **[sgrumo.github.io/gymlang](https://sgrumo.github.io/gymlang/)**. It runs the same parser as the command-line tool and works offline. To install it, open it on your phone and choose *Add to Home Screen* in the browser's menu.
+
+- **Train** lists the sessions of your program. Start one, and it goes into your log with the next loads filled in. Then type what you did under each exercise.
+- **Log** and **Program** are the two files themselves, with mistakes explained as you type.
+- **Trends** shows the charts.
+
+Your files stay in the browser of that device. Nothing is sent anywhere, so nothing is backed up either: use *Save a copy* now and then, and *Open* to put a file back or to bring in one you already have.
+
+Percentages are written into the log as weights, rounded to 0.5 kg or 1 lb, if the program has your one-rep max.
+
+The code is in [web](web). To run it on your computer you also need [wasm-pack](https://github.com/wasm-bindgen/wasm-pack) and Python:
+
+```bash
+task web
+```
+
+After a change, close the app's tab and open it again to see the new version. Every push to `main` that passes the checks is published.
+
 ## Write your own parser
 
 The format doesn't belong to one program. If you build a parser in another language, the shared tests show whether it agrees with the others:

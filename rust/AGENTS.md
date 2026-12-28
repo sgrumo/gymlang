@@ -56,16 +56,18 @@ crates, vendored code, async and mail.
 
 ## Lints
 
-Lints live in `Cargo.toml` and `clippy.toml`, and every warning blocks. Fix the cause of a lint.
-When an exception is truly needed, use `#[expect(lint, reason = "...")]` on the smallest item.
+Lints live in `Cargo.toml`, for all crates of the workspace, and in `clippy.toml`. Every warning
+blocks. Fix the cause of a lint. When an exception is truly needed, use
+`#[expect(lint, reason = "...")]` on the smallest item.
 
 ## Before handing back
 
-All of these must pass. `task ci` runs them, with the same options as GitHub:
+All of these must pass. `task ci` runs them, with the same options as GitHub, and then the tests of
+the web app in `../web`, which uses this crate through `wasm`:
 
 ```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```

@@ -3,16 +3,22 @@
 use std::collections::HashSet;
 use std::io::{self, Write};
 
-use gymlang::{File, Name, ParseError, TotalLoads, Trend};
 use serde::Serialize;
+
+use crate::error::ParseError;
+use crate::model::file::{File, Name};
+use crate::model::total_load::TotalLoads;
+use crate::model::trend::Trend;
+use crate::total_load::total_loads;
+use crate::trend::trends;
 
 /// The whole page. It loads nothing from the internet, so it works offline and
 /// the training data stays on the computer.
 const PAGE: &str = include_str!("chart.html");
 
-/// What the page shows.
+/// A web page with a chart for each exercise.
 #[derive(Debug, Serialize)]
-pub(crate) struct Chart {
+pub struct Chart {
     trends: Vec<Trend>,
     /// Exercises that were done but have no trend.
     left_out: Vec<Name>,
@@ -21,9 +27,15 @@ pub(crate) struct Chart {
 }
 
 impl Chart {
-    pub(crate) fn new(files: &[File]) -> Result<Self, ParseError> {
-        let trends = gymlang::trends(files)?;
-        let totals = gymlang::total_loads(files)?;
+    /// Works out what the page shows, from all the files together.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError::BadAlias`] when the aliases of the files contradict
+    /// each other.
+    pub fn new(files: &[File]) -> Result<Self, ParseError> {
+        let trends = trends(files)?;
+        let totals = total_loads(files)?;
         let mut seen: HashSet<_> = trends.iter().map(Trend::exercise).collect();
         let left_out = totals
             .iter()
@@ -39,7 +51,12 @@ impl Chart {
         })
     }
 
-    pub(crate) fn write(&self, output: &mut impl Write) -> io::Result<()> {
+    /// Writes the whole page as HTML.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `output` when it can't be written to.
+    pub fn write(&self, output: &mut impl Write) -> io::Result<()> {
         // A `</script>` in a name would end the data early. In JSON, `<` only
         // occurs inside strings, where it can be escaped.
         let data = serde_json::to_string(self)?.replace('<', "\\u003c");
@@ -52,7 +69,7 @@ mod tests {
     use super::*;
 
     fn chart(source: &str) -> Chart {
-        Chart::new(&[gymlang::parse(source)]).unwrap()
+        Chart::new(&[crate::parser::parse(source)]).unwrap()
     }
 
     #[test]
