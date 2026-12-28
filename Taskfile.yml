@@ -43,15 +43,36 @@ tasks:
     cmd: "{{.GYMLANG}} --json {{.CLI_ARGS}}"
     silent: true
 
+  web:
+    desc: "Build the web app and serve it at http://localhost:8642"
+    deps: [web:build]
+    cmd: python3 -m http.server 8642 --bind 127.0.0.1 --directory web/dist
+
+  web:build:
+    desc: Build the web app into web/dist
+    cmds:
+      - wasm-pack build rust/wasm --target web --no-typescript --no-pack --out-dir ../../web/dist/gymlang --out-name gymlang
+      - cp web/src/* web/dist/
+      - cp examples/upper-lower.workout web/dist/example.workout
+      # The service worker only fetches the app again when this hash changes.
+      - |
+        version=$(find web/dist -type f ! -name sw.js | LC_ALL=C sort | xargs cat web/src/sw.js | git hash-object --stdin)
+        sed "s/__VERSION__/$version/" web/src/sw.js > web/dist/sw.js
+
+  web:test:
+    desc: Test the web app
+    deps: [web:build]
+    cmd: node --test "web/tests/*.test.js"
+
   format:
     desc: Format the Rust code
     dir: rust
-    cmd: cargo fmt
+    cmd: cargo fmt --all
 
   test:
     desc: Run the tests
     dir: rust
-    cmd: cargo test --locked
+    cmd: cargo test --locked --workspace
 
   ci:
     desc: Run every check that GitHub runs
@@ -59,7 +80,8 @@ tasks:
     env:
       RUSTDOCFLAGS: -D warnings
     cmds:
-      - cargo fmt --check
-      - cargo clippy --locked --all-targets -- -D warnings
-      - cargo test --locked
-      - cargo doc --locked --no-deps
+      - cargo fmt --all --check
+      - cargo clippy --locked --workspace --all-targets -- -D warnings
+      - cargo test --locked --workspace
+      - cargo doc --locked --workspace --no-deps
+      - task: web:test

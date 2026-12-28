@@ -1,15 +1,11 @@
 //! Command-line checker for gymlang files.
 
-mod chart;
-
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use gymlang::{Change, File, NextLoad, ParseError, TotalLoads};
-
-use chart::Chart;
+use gymlang::{Change, Chart, File, NextLoad, ParseError, TotalLoads};
 
 const USAGE: &str = "\
 usage: gymlang FILE...        report errors and warnings
