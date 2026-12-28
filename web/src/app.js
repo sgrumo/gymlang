@@ -359,7 +359,9 @@ function showEditor(name, line) {
     autocomplete: "off",
   });
   area.setAttribute("aria-label", title);
+  const clear = name === "program" && button("Clear", clearProgram);
   const update = () => {
+    if (clear) clear.disabled = area.value === "";
     const { errors, warnings } = check(area.value);
     const rows = [
       ...errors.map((error) => problemRow(error, name, `Line ${error.line}`)),
@@ -400,6 +402,7 @@ function showEditor(name, line) {
         { className: "row" },
         element("label", { className: "button" }, "Open", open),
         button("Save a copy", () => saveCopy(name)),
+        clear,
       ),
     ),
     element("div", { className: "keys" }, ...keys),
@@ -422,6 +425,11 @@ function selectLine(area, line) {
 function openLine(name, line) {
   history.pushState(null, "", `#${name}`);
   show(line);
+}
+
+function clearProgram() {
+  if (!confirm("Clear the whole program? This can't be undone. Your log stays as it is.")) return;
+  if (save("program", "")) show();
 }
 
 async function replaceWith(name, file) {

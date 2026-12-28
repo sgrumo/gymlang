@@ -47,6 +47,7 @@ body {
   padding: calc(20px + env(safe-area-inset-top)) max(16px, calc((100% - 640px) / 2)) 24px;
 }
 #view.full { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+#view.full .row { flex-wrap: wrap; }
 #view.page { padding: env(safe-area-inset-top) 0 0; overflow: hidden; }
 
 nav {

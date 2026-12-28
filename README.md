@@ -102,7 +102,7 @@ The [spec](SPEC.md#trends) has the exact rules.
 There is a small app for the gym at **[sgrumo.github.io/gymlang](https://sgrumo.github.io/gymlang/)**. It runs the same parser as the command-line tool and works offline. To install it, open it on your phone and choose *Add to Home Screen* in the browser's menu.
 
 - **Train** lists the sessions of your program. Start one, and it goes into your log with the next loads filled in. Then type what you did under each exercise.
-- **Log** and **Program** are the two files themselves, with mistakes explained as you type.
+- **Log** and **Program** are the two files themselves, with mistakes explained as you type. To start a new program, use *Clear* in **Program**: your log stays as it is.
 - **Trends** shows the charts.
 
 Your files stay in the browser of that device. The app sends nothing anywhere, so nothing is backed up either: use *Save a copy* now and then, and *Open* to put a file back or to bring in one you already have.
