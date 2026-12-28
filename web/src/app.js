@@ -1,4 +1,5 @@
 import init, * as wasm from "./gymlang/gymlang.js";
+import { fromSpeech } from "./dictation.js";
 import {
   addSession,
   describeNext,
@@ -188,24 +189,29 @@ function showSession({ start, date }) {
   const range = () => findSessions(read("log")).find((session) => session.start === start);
   const current = () => readSession(read("log"), range());
   const session = current();
-  const messages = new Map();
+  // By the index of the item; the bodyweight has -1.
+  const fields = new Map();
   const finish = button("Finish session", () => {
     if (save("log", setMark(read("log"), start, "x"))) show();
   }, "main");
 
   const update = () => {
-    const { end } = range();
-    const { items } = current();
-    const { errors, warnings } = check(read("log").split(/\r?\n/).slice(start, end).join("\n"));
-    const texts = new Map();
-    for (const { line, message } of [...errors, ...warnings]) {
-      const at = start + line - 1;
-      const owner = items.findLastIndex((item) => item.line <= at);
-      // The first message is enough, and errors come before warnings.
-      if (!texts.has(owner)) texts.set(owner, message);
+    const log = read("log");
+    const now = current();
+    const { problems, hasErrors } = checkSession(log, range());
+    for (const [index, { message, suggestion, input }] of fields) {
+      const problem = problems.get(index);
+      const better = problem?.isError ? suggest(log, now, index) : null;
+      // With a suggestion there, the problem is as good as solved.
+      message.textContent = better ? "" : (problem?.message ?? "");
+      suggestion.hidden = !better;
+      suggestion.textContent = `Use ${better}`;
+      suggestion.onclick = () => {
+        input.value = better;
+        input.dispatchEvent(new Event("input"));
+      };
     }
-    for (const [index, message] of messages) message.textContent = texts.get(index) ?? "";
-    finish.disabled = errors.length > 0;
+    finish.disabled = hasErrors;
   };
   /** Changes a detail. The lines are looked up again, because typing moves them. */
   const write = (keyword, find) => (event) => {
@@ -214,12 +220,14 @@ function showSession({ start, date }) {
     update();
   };
 
-  const message = (index) => {
-    const node = element("p", { className: "problem", id: `message-${index}`, role: "status" });
-    messages.set(index, node);
-    return node;
+  const fieldWithHelp = (index, label, properties) => {
+    const message = element("p", { className: "problem", role: "status" });
+    const suggestion = button("", undefined, "suggestion");
+    const node = field(label, properties);
+    fields.set(index, { message, suggestion, input: node.querySelector("input") });
+    return [node, message, suggestion];
   };
-  const bodyweight = field("Bodyweight", {
+  const bodyweight = fieldWithHelp(-1, "Bodyweight", {
     value: session.bodyweight?.text ?? "",
     placeholder: "Optional, such as 78.5kg",
     on: { input: write("bodyweight", (now) => ({ below: start, detail: now.bodyweight })) },
@@ -250,13 +258,13 @@ function showSession({ start, date }) {
         toggle,
       ),
       ...item.notes.map((note) => element("p", { className: "quiet", text: note })),
-      !item.isSkipped &&
-        field("What you did", {
-          value: item.did?.text ?? "",
-          placeholder: resultHint(item),
-          on: { input: write("did", ({ items: all }) => ({ below: all[index].line, detail: all[index].did })) },
-        }),
-      message(index),
+      ...(item.isSkipped
+        ? []
+        : fieldWithHelp(index, "What you did", {
+            value: item.did?.text ?? "",
+            placeholder: resultHint(item),
+            on: { input: write("did", ({ items: all }) => ({ below: all[index].line, detail: all[index].did })) },
+          })),
     );
   });
 
@@ -264,10 +272,13 @@ function showSession({ start, date }) {
     element("h1", { text: session.heading.replace(date, "").trim() || "Session" }),
     element("p", { className: "quiet", text: formatDate(date) }),
     ...session.notes.map((note) => element("p", { text: note })),
-    bodyweight,
-    message(-1),
+    ...bodyweight,
     element("ul", { className: "list" }, ...items),
     element("p", { className: "quiet", text: "What you leave empty counts as done as planned." }),
+    element("p", {
+      className: "quiet",
+      text: "You can also dictate with your keyboard, in English or Italian: “five, five and four at eighty kilos”.",
+    }),
     element(
       "div",
       { className: "actions" },
@@ -280,6 +291,34 @@ function showSession({ start, date }) {
     ),
   );
   update();
+}
+
+/** Checks a session. The `problems` are by item, with -1 for what is above the first one. */
+function checkSession(log, { start, end }) {
+  const { items } = readSession(log, { start, end });
+  const { errors, warnings } = check(log.split(/\r?\n/).slice(start, end).join("\n"));
+  const problems = new Map();
+  for (const problem of [...errors, ...warnings]) {
+    const owner = items.findLastIndex((item) => item.line <= start + problem.line - 1);
+    // The first message is enough, and errors come before warnings.
+    if (!problems.has(owner)) problems.set(owner, { message: problem.message, isError: errors.includes(problem) });
+  }
+  return { problems, hasErrors: errors.length > 0 };
+}
+
+/** Returns what was typed or dictated at an item in gymlang, if the parser then accepts it. */
+function suggest(log, { items, bodyweight }, index) {
+  const item = items[index];
+  const current = item ? item.did : bodyweight;
+  if (!current) return null;
+  const kind = !item ? "weight" : item.isGroup ? "score" : "sets";
+  // A load without a unit gets the one in the plan.
+  const unit = /\d\s*(kg|lb)\b/i.exec(item?.plan ?? "")?.[1].toLowerCase();
+  const text = fromSpeech(current.text, { kind, unit });
+  if (text === null) return null;
+  const changed = setDetail(log, { keyword: item ? "did" : "bodyweight", text, current });
+  const session = findSessions(changed).findLast(({ start }) => start < current.line);
+  return checkSession(changed, session).problems.get(index)?.isError ? null : text;
 }
 
 function field(label, properties) {

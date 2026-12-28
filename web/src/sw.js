@@ -13,6 +13,7 @@ const FILES = [
   "style.css",
   "app.js",
   "sessions.js",
+  "dictation.js",
   "gymlang/gymlang.js",
   "gymlang/gymlang_bg.wasm",
   "example.workout",

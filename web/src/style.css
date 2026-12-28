@@ -118,6 +118,8 @@ label > span { display: block; margin-bottom: 4px; }
 .skipped h3, .skipped .code { color: var(--text-quiet); text-decoration: line-through; }
 .problem { color: var(--problem); font-size: 14px; }
 
+button.suggestion { margin-top: 8px; border-color: var(--focus); text-align: left; overflow-wrap: anywhere; }
+
 textarea { flex: 1; min-height: 120px; resize: none; }
 .keys { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .keys button { flex: none; min-width: 44px; padding: 8px 10px; font: 15px var(--mono); }
